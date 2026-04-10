@@ -1,0 +1,42 @@
+# FinTS Ledger - Configuration
+# Copy this file to config.yaml and adjust to your needs.
+
+fints:
+  blz: "50010517"                            # ING DiBa BLZ (bank routing number)
+  endpoint: "https://fints.ing.de/fints/"    # FinTS server URL
+  product_id: "your-registered-product-id"   # Register at https://www.fints.org/de/hersteller/produktregistrierung
+
+# Bank accounts to fetch transactions for.
+# The IBAN is used to identify accounts returned by the FinTS server.
+accounts:
+  - iban: "DE89500105170123456789"
+    label: "Checking Account"
+  - iban: "DE89500105170987654321"
+    label: "Savings Account"
+
+archive:
+  database: "data/transactions.db"   # SQLite database (primary archive)
+  csv_export: "data/transactions.csv" # CSV export (secondary, human-readable)
+
+logging:
+  level: "INFO"            # DEBUG, INFO, WARNING, ERROR
+  file: "logs/banking.log"
+  max_bytes: 5242880       # 5 MB per log file
+  backup_count: 3          # Number of rotated log files to keep
+
+retry:
+  max_attempts: 3          # Number of attempts before reporting failure
+  delay_minutes: 15        # Wait time between retry attempts
+
+# Optional email notification on failure (after all retries exhausted).
+notification:
+  enabled: false
+  smtp_host: "smtp.example.com"
+  smtp_port: 587
+  smtp_use_tls: true
+  smtp_username: "user@example.com"
+  smtp_password_env: "BANKING_SMTP_PASSWORD"  # Name of env var holding SMTP password
+  from_address: "banking-bot@example.com"
+  to_addresses:
+    - "admin@example.com"
+  subject_prefix: "[FinTS Ledger]"
