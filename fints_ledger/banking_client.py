@@ -22,8 +22,6 @@ from .database import Transaction
 
 logger = logging.getLogger(__name__)
 
-_DEMO_IBAN = "DE89370400440532013000"
-
 _DEMO_COUNTERPARTIES = [
     ("Stadtwerke Musterstadt", "DE12500105170648489890", "Monthly electricity"),
     ("Rewe Markt GmbH", "DE27100777770209299700", "Groceries"),
@@ -38,9 +36,13 @@ _DEMO_COUNTERPARTIES = [
 ]
 
 
-def _generate_demo_transactions(start_date: date | None) -> list[Transaction]:
-    """Create a set of realistic-looking synthetic transactions."""
-    rng = random.Random(42)
+def _generate_demo_transactions_for_account(
+    account_iban: str,
+    start_date: date | None,
+    rng_seed: int,
+) -> list[Transaction]:
+    """Create realistic-looking synthetic transactions for one IBAN."""
+    rng = random.Random(rng_seed)
     today = date.today()
     begin = start_date or (today - timedelta(days=90))
     txns: list[Transaction] = []
@@ -58,7 +60,7 @@ def _generate_demo_transactions(start_date: date | None) -> list[Transaction]:
 
             txns.append(
                 Transaction(
-                    account_iban=_DEMO_IBAN,
+                    account_iban=account_iban,
                     booking_date=current,
                     value_date=current,
                     amount=amount,
@@ -68,7 +70,7 @@ def _generate_demo_transactions(start_date: date | None) -> list[Transaction]:
                     applicant_name=name,
                     applicant_iban=iban,
                     applicant_bic="",
-                    end_to_end_ref=f"DEMO-{current.isoformat()}-{rng.randint(1000,9999)}",
+                    end_to_end_ref=f"DEMO-{current.isoformat()}-{rng.randint(1000, 9999)}",
                     raw_data={"demo": True},
                 )
             )
@@ -84,7 +86,6 @@ def _handle_tan(client: Any, response: Any, *, demo_mode: bool = False) -> Any:
     running manually; cron execution should not require a TAN for
     read-only operations at many banks).
     """
-    from fints.client import NeedTANResponse
 
     logger.warning("TAN required – interactive input needed.")
     print(f"TAN challenge: {response.challenge}")
@@ -167,16 +168,21 @@ def fetch_transactions(
     dict mapping account IBAN -> list of ``Transaction`` objects.
     """
     if cfg.demo_mode:
-        return _fetch_demo(start_date)
+        return _fetch_demo(cfg, start_date)
     return _fetch_live(cfg, username, pin, start_date=start_date)
 
 
-def _fetch_demo(start_date: date | None) -> dict[str, list[Transaction]]:
-    """Generate synthetic demo transactions."""
+def _fetch_demo(cfg: AppConfig, start_date: date | None) -> dict[str, list[Transaction]]:
+    """Generate synthetic demo transactions for each account in ``cfg.accounts``."""
     logger.info("DEMO mode – generating synthetic transactions (no bank connection).")
-    txns = _generate_demo_transactions(start_date)
-    logger.info("Generated %d demo transaction(s) for %s.", len(txns), _DEMO_IBAN)
-    return {_DEMO_IBAN: txns}
+    out: dict[str, list[Transaction]] = {}
+    for i, acct in enumerate(cfg.accounts):
+        # Distinct RNG streams per account (stable across runs for the same account list).
+        seed = 42 + i * 95
+        txns = _generate_demo_transactions_for_account(acct.iban, start_date, seed)
+        out[acct.iban] = txns
+        logger.info("Generated %d demo transaction(s) for %s.", len(txns), acct.iban)
+    return out
 
 
 def _fetch_live(
@@ -254,8 +260,6 @@ def _fetch_live(
 
             transactions = [_mt940_to_transaction(iban, t) for t in raw_txns]
             results[iban] = transactions
-            logger.info(
-                "Received %d transaction(s) for %s.", len(transactions), iban
-            )
+            logger.info("Received %d transaction(s) for %s.", len(transactions), iban)
 
     return results

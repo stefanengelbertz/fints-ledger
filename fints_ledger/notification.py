@@ -11,9 +11,9 @@ import logging
 import os
 import smtplib
 import traceback
+from collections.abc import Sequence
 from datetime import datetime
 from email.message import EmailMessage
-from typing import Sequence
 
 from .config import NotificationConfig
 
@@ -99,9 +99,7 @@ def send_failure_notification(
         "-" * 40,
     ]
     for entry in attempts:
-        body_lines.append(
-            f"  Attempt {entry['attempt']}  |  {entry['timestamp']}  |  {entry['error']}"
-        )
+        body_lines.append(f"  Attempt {entry['attempt']}  |  {entry['timestamp']}  |  {entry['error']}")
 
     body_lines += [
         "",

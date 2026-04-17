@@ -39,9 +39,18 @@ class ArchiveConfig:
 
 
 @dataclass
+class AnalyzerConfig:
+    """Settings for the optional Transaction Analyser (Dash web UI)."""
+
+    host: str = "127.0.0.1"
+    port: int = 8050
+    invests_database: Path = field(default_factory=lambda: _BASE_DIR / "var" / "data" / "invests.db")
+
+
+@dataclass
 class LoggingConfig:
     level: str = "INFO"
-    file: Path = field(default_factory=lambda: _BASE_DIR / "logs" / "banking.log")
+    file: Path = field(default_factory=lambda: _BASE_DIR / "var" / "logs" / "banking.log")
     max_bytes: int = 5_242_880
     backup_count: int = 3
 
@@ -73,10 +82,9 @@ class AppConfig:
     logging: LoggingConfig
     retry: RetryConfig
     notification: NotificationConfig
+    analyzer: AnalyzerConfig = field(default_factory=AnalyzerConfig)
     demo_mode: bool = False
-    credential_file: Path = field(
-        default_factory=lambda: _BASE_DIR / "credentials.enc"
-    )
+    credential_file: Path = field(default_factory=lambda: _BASE_DIR / "var" / "credentials.enc")
 
 
 def _resolve_path(raw: str) -> Path:
@@ -107,7 +115,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         logger.error("Configuration file not found: %s", path)
         sys.exit(1)
 
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         raw: dict[str, Any] = yaml.safe_load(fh)
 
     if not isinstance(raw, dict):
@@ -131,14 +139,14 @@ def load_config(path: str | Path | None = None) -> AppConfig:
 
     archive_raw = raw.get("archive", {})
     archive = ArchiveConfig(
-        database=_resolve_path(archive_raw.get("database", "data/transactions.db")),
-        csv_export=_resolve_path(archive_raw.get("csv_export", "data/transactions.csv")),
+        database=_resolve_path(archive_raw.get("database", "var/data/transactions.db")),
+        csv_export=_resolve_path(archive_raw.get("csv_export", "var/data/transactions.csv")),
     )
 
     log_raw = raw.get("logging", {})
     log_cfg = LoggingConfig(
         level=log_raw.get("level", "INFO"),
-        file=_resolve_path(log_raw.get("file", "logs/banking.log")),
+        file=_resolve_path(log_raw.get("file", "var/logs/banking.log")),
         max_bytes=int(log_raw.get("max_bytes", 5_242_880)),
         backup_count=int(log_raw.get("backup_count", 3)),
     )
@@ -162,6 +170,13 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         subject_prefix=notif_raw.get("subject_prefix", "[FinTS Ledger]"),
     )
 
+    analyzer_raw = raw.get("analyzer", {}) or {}
+    analyzer = AnalyzerConfig(
+        host=str(analyzer_raw.get("host", "127.0.0.1")),
+        port=int(analyzer_raw.get("port", 8050)),
+        invests_database=_resolve_path(analyzer_raw.get("invests_database", "var/data/invests.db")),
+    )
+
     return AppConfig(
         fints=fints,
         accounts=accounts,
@@ -169,7 +184,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         logging=log_cfg,
         retry=retry,
         notification=notification,
-        credential_file=_resolve_path(raw.get("credential_file", "credentials.enc")),
+        analyzer=analyzer,
+        credential_file=_resolve_path(raw.get("credential_file", "var/credentials.enc")),
     )
 
 
@@ -181,13 +197,19 @@ def get_demo_config() -> AppConfig:
     """
     return AppConfig(
         fints=FinTSConfig(blz="00000000", endpoint="n/a", product_id="n/a"),
-        accounts=[AccountConfig(iban="DE89370400440532013000", label="Demo Account")],
+        accounts=[
+            AccountConfig(iban="DE89370400440532013000", label="Demo checking"),
+            AccountConfig(iban="DE44500105176123456789", label="Demo savings"),
+        ],
         archive=ArchiveConfig(
-            database=_resolve_path("data/transactions.db"),
-            csv_export=_resolve_path("data/transactions.csv"),
+            database=_resolve_path("var/data/transactions.db"),
+            csv_export=_resolve_path("var/data/transactions.csv"),
         ),
         logging=LoggingConfig(level="DEBUG"),
         retry=RetryConfig(max_attempts=1, delay_minutes=0),
         notification=NotificationConfig(),
+        analyzer=AnalyzerConfig(
+            invests_database=_resolve_path("var/data/invests.db"),
+        ),
         demo_mode=True,
     )

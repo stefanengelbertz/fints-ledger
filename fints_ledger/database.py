@@ -15,11 +15,12 @@ import os
 import shutil
 import sqlite3
 import tempfile
-from dataclasses import dataclass, asdict
-from datetime import date, datetime
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -114,9 +115,7 @@ class TransactionDB:
 
     def _ensure_schema(self) -> None:
         cur = self._conn.cursor()
-        cur.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_info'"
-        )
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_info'")
         if cur.fetchone() is None:
             cur.executescript(_SCHEMA_SQL)
             cur.execute("INSERT INTO schema_info (version) VALUES (?)", (_SCHEMA_VERSION,))
@@ -131,9 +130,7 @@ class TransactionDB:
         logger.debug("Database backed up to %s", backup_path)
         return backup_path
 
-    def insert_transactions(
-        self, transactions: Sequence[Transaction]
-    ) -> tuple[int, int]:
+    def insert_transactions(self, transactions: Sequence[Transaction]) -> tuple[int, int]:
         """Insert transactions, skipping duplicates.
 
         Returns ``(total_received, newly_inserted)``.
@@ -252,9 +249,7 @@ class TransactionDB:
             "end_to_end_ref",
         ]
 
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(csv_path.parent), suffix=".tmp", prefix=".txn_"
-        )
+        fd, tmp_path = tempfile.mkstemp(dir=str(csv_path.parent), suffix=".tmp", prefix=".txn_")
         try:
             count = 0
             with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:

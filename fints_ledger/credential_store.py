@@ -14,8 +14,8 @@ import os
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 ENV_VAR = "BANKING_MASTER_KEY"
 _KDF_ITERATIONS = 480_000
@@ -35,7 +35,7 @@ def _derive_key(master_password: str, salt: bytes) -> bytes:
 def _get_master_key() -> str:
     key = os.environ.get(ENV_VAR)
     if not key:
-        raise EnvironmentError(
+        raise OSError(
             f"Environment variable {ENV_VAR} is not set. "
             "It must contain the master password used to encrypt/decrypt credentials."
         )
@@ -86,8 +86,6 @@ def load_credentials(
 
     try:
         decrypted = fernet.decrypt(token)
-    except InvalidToken:
-        raise InvalidToken(
-            "Decryption failed – wrong master key or corrupted credential file."
-        )
+    except InvalidToken as exc:
+        raise InvalidToken("Decryption failed – wrong master key or corrupted credential file.") from exc
     return json.loads(decrypted)

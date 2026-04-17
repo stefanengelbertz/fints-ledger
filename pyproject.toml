@@ -1,0 +1,109 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fints-ledger"
+version = "0.1.0"
+description = "FinTS-based transaction archiver with an optional Dash-based Transaction Analyser."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "Stefan Engelbertz" }]
+keywords = ["fints", "banking", "sqlite", "dash", "analytics"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Office/Business :: Financial",
+]
+dependencies = [
+    "fints>=5.0.0",
+    "cryptography>=42.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# Optional Transaction Analyser (Dash web UI). Install with: pip install -e .[analyzer]
+analyzer = [
+    "dash>=2.14.0",
+    "plotly>=5.22.0",
+    "dash-bootstrap-components>=1.5.0",
+    "dash-iconify>=0.1.0",
+]
+# Production WSGI server for the analyser. Install with: pip install -e .[gunicorn]
+gunicorn = [
+    "gunicorn>=21.2.0",
+]
+# Development tooling. Install with: pip install -e .[dev]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "ruff>=0.6",
+    "pre-commit>=3.7",
+]
+
+[project.scripts]
+fints-ledger = "fints_ledger.cli:main"
+fints-ledger-credentials = "fints_ledger.credentials_cli:main"
+
+[project.urls]
+Homepage = "https://github.com/"
+Issues = "https://github.com/"
+
+[tool.setuptools.packages.find]
+include = ["fints_ledger*"]
+exclude = ["tests*", "data*", "logs*", "misc*", "scripts*"]
+
+[tool.setuptools.package-data]
+"fints_ledger.analyzer" = ["assets/*"]
+
+# ---------------------------------------------------------------------------
+# Tooling configuration
+# ---------------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+extend-exclude = [
+    "data",
+    "logs",
+    "misc",
+    ".venv",
+    "venv",
+    "build",
+    "dist",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # bugbear
+    "UP",  # pyupgrade
+    "SIM", # simplify
+]
+ignore = [
+    "E501",   # line length handled by formatter; keep prose-heavy strings readable
+    "B008",   # default factory expressions are idiomatic for dataclass fields
+    "SIM102", # nested if sometimes reads better than combined condition
+    "SIM103", # explicit early-return is often clearer than a boolean expression
+    "SIM108", # ternary vs if/else is a matter of taste
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]  # allow ``assert False`` style assertions in tests if needed
+"fints-ledger.py" = ["E402"]  # sys.path hack must precede the package import
+"manage_credentials.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

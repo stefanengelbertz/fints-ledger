@@ -15,12 +15,12 @@ accounts:
     label: "Savings Account"
 
 archive:
-  database: "data/transactions.db"   # SQLite database (primary archive)
-  csv_export: "data/transactions.csv" # CSV export (secondary, human-readable)
+  database: "var/data/transactions.db"   # SQLite database (primary archive)
+  csv_export: "var/data/transactions.csv" # CSV export (secondary, human-readable)
 
 logging:
   level: "INFO"            # DEBUG, INFO, WARNING, ERROR
-  file: "logs/banking.log"
+  file: "var/logs/banking.log"
   max_bytes: 5242880       # 5 MB per log file
   backup_count: 3          # Number of rotated log files to keep
 
@@ -40,3 +40,9 @@ notification:
   to_addresses:
     - "admin@example.com"
   subject_prefix: "[FinTS Ledger]"
+
+# Optional Transaction Analyser (Dash UI). Used only with: python fints-ledger.py --analyze
+analyzer:
+  host: "127.0.0.1"
+  port: 8050
+  invests_database: "var/data/invests.db"
