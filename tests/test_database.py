@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import csv
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from fints_ledger.database import Transaction, TransactionDB
+from fints_ledger.database import BalanceAnchor, Transaction, TransactionDB
 
 
 def _txn(
@@ -90,5 +91,91 @@ def test_empty_insert_returns_zeros(tmp_path: Path) -> None:
     db = TransactionDB(tmp_path / "tx.db")
     try:
         assert db.insert_transactions([]) == (0, 0)
+    finally:
+        db.close()
+
+
+def test_balance_anchor_roundtrip(tmp_path: Path) -> None:
+    iban = "DE89370400440532013000"
+    db = TransactionDB(tmp_path / "tx.db")
+    try:
+        assert db.get_latest_anchor(iban) is None
+
+        rid = db.insert_balance_anchor(
+            account_iban=iban,
+            anchor_date=date(2026, 4, 1),
+            booked=Decimal("1234.56"),
+        )
+        assert rid > 0
+
+        latest = db.get_latest_anchor(iban)
+        assert isinstance(latest, BalanceAnchor)
+        assert latest.account_iban == iban
+        assert latest.anchor_date == date(2026, 4, 1)
+        assert latest.booked == Decimal("1234.56")
+        assert latest.currency == "EUR"
+        assert latest.source == "fints_hksal"
+        assert latest.fetched_at  # populated by SQLite default
+    finally:
+        db.close()
+
+
+def test_balance_anchor_latest_picks_newest(tmp_path: Path) -> None:
+    iban = "DE89370400440532013000"
+    db = TransactionDB(tmp_path / "tx.db")
+    try:
+        db.insert_balance_anchor(iban, date(2026, 3, 1), Decimal("100.00"))
+        db.insert_balance_anchor(iban, date(2026, 4, 1), Decimal("250.00"))
+        db.insert_balance_anchor(iban, date(2026, 2, 1), Decimal("50.00"))
+
+        # Two anchors on the same (newest) date: the row inserted last must win.
+        db.insert_balance_anchor(iban, date(2026, 4, 1), Decimal("260.00"))
+
+        latest = db.get_latest_anchor(iban)
+        assert latest is not None
+        assert latest.anchor_date == date(2026, 4, 1)
+        assert latest.booked == Decimal("260.00")
+
+        # Different account is isolated.
+        assert db.get_latest_anchor("DE99999999999999999999") is None
+    finally:
+        db.close()
+
+
+def test_schema_migration_v1_to_v2_adds_balance_anchors(tmp_path: Path) -> None:
+    """A pre-existing v1 database (without balance_anchors) must be upgraded."""
+    db_path = tmp_path / "legacy.db"
+
+    # Hand-craft a minimal v1 schema without the balance_anchors table.
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hash TEXT UNIQUE NOT NULL,
+                account_iban TEXT NOT NULL,
+                booking_date TEXT NOT NULL,
+                amount TEXT NOT NULL
+            );
+            CREATE TABLE fetch_log (id INTEGER PRIMARY KEY AUTOINCREMENT);
+            CREATE TABLE schema_info (version INTEGER NOT NULL);
+            INSERT INTO schema_info (version) VALUES (1);
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    db = TransactionDB(db_path)
+    try:
+        cur = db._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='balance_anchors'")
+        assert cur.fetchone() is not None, "migration must create balance_anchors"
+
+        cur = db._conn.execute("SELECT version FROM schema_info LIMIT 1")
+        assert cur.fetchone()[0] == 2
+
+        rid = db.insert_balance_anchor("DE89370400440532013000", date(2026, 4, 1), Decimal("10.00"))
+        assert rid > 0
     finally:
         db.close()

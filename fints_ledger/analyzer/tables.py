@@ -141,7 +141,8 @@ def merge_txn_and_invest_rows(
         key=lambda r: (
             r["booking_date"],
             0 if r["row_kind"] == "transaction" else 1,
-        )
+        ),
+        reverse=True,
     )
     return merged
 

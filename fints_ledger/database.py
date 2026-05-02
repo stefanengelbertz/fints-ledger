@@ -24,7 +24,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 _SCHEMA_SQL = """\
 CREATE TABLE IF NOT EXISTS transactions (
@@ -61,10 +61,59 @@ CREATE TABLE IF NOT EXISTS fetch_log (
     status                TEXT
 );
 
+CREATE TABLE IF NOT EXISTS balance_anchors (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_iban  TEXT    NOT NULL,
+    anchor_date   TEXT    NOT NULL,
+    booked        TEXT    NOT NULL,
+    currency      TEXT    DEFAULT 'EUR',
+    source        TEXT    DEFAULT 'fints_hksal',
+    fetched_at    TEXT    DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_balance_anchors_iban_date
+    ON balance_anchors(account_iban, anchor_date);
+
 CREATE TABLE IF NOT EXISTS schema_info (
     version INTEGER NOT NULL
 );
 """
+
+# Step-wise migrations applied to bring an existing database to
+# ``_SCHEMA_VERSION``. Keys are the target version; the value is executed by
+# ``executescript`` and must be idempotent (use ``CREATE … IF NOT EXISTS``)
+# so that re-running a partially applied migration is safe.
+_MIGRATIONS: dict[int, str] = {
+    2: """
+        CREATE TABLE IF NOT EXISTS balance_anchors (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_iban  TEXT    NOT NULL,
+            anchor_date   TEXT    NOT NULL,
+            booked        TEXT    NOT NULL,
+            currency      TEXT    DEFAULT 'EUR',
+            source        TEXT    DEFAULT 'fints_hksal',
+            fetched_at    TEXT    DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_balance_anchors_iban_date
+            ON balance_anchors(account_iban, anchor_date);
+    """,
+}
+
+
+@dataclass(frozen=True)
+class BalanceAnchor:
+    """A snapshot of the account's booked balance on a specific date.
+
+    Anchors are created from FinTS HKSAL/HISAL responses and serve as the
+    starting point for the analyzer's absolute balance reconstruction.
+    """
+
+    account_iban: str
+    anchor_date: date
+    booked: Decimal
+    currency: str = "EUR"
+    source: str = "fints_hksal"
+    fetched_at: str | None = None
 
 
 @dataclass
@@ -120,6 +169,19 @@ class TransactionDB:
             cur.executescript(_SCHEMA_SQL)
             cur.execute("INSERT INTO schema_info (version) VALUES (?)", (_SCHEMA_VERSION,))
             logger.info("Database schema created (version %d).", _SCHEMA_VERSION)
+            return
+
+        cur.execute("SELECT version FROM schema_info LIMIT 1")
+        row = cur.fetchone()
+        current = int(row[0]) if row and row[0] is not None else 0
+
+        for target in sorted(_MIGRATIONS):
+            if current >= target:
+                continue
+            logger.info("Migrating database schema %d -> %d", current, target)
+            cur.executescript(_MIGRATIONS[target])
+            cur.execute("UPDATE schema_info SET version = ?", (target,))
+            current = target
 
     def backup(self) -> Path | None:
         """Create a backup copy of the database file. Returns the backup path."""
@@ -207,6 +269,56 @@ class TransactionDB:
                 new,
                 status,
             ),
+        )
+
+    def insert_balance_anchor(
+        self,
+        account_iban: str,
+        anchor_date: date,
+        booked: Decimal,
+        currency: str = "EUR",
+        source: str = "fints_hksal",
+    ) -> int:
+        """Persist a balance snapshot. Returns the new row id.
+
+        Multiple anchors per (iban, date) are allowed so that re-fetching
+        the same day keeps a small history; ``get_latest_anchor`` always
+        returns the most recently inserted snapshot.
+        """
+        cur = self._conn.execute(
+            """INSERT INTO balance_anchors
+                   (account_iban, anchor_date, booked, currency, source)
+               VALUES (?, ?, ?, ?, ?)""",
+            (
+                account_iban,
+                anchor_date.isoformat(),
+                str(booked),
+                currency,
+                source,
+            ),
+        )
+        return int(cur.lastrowid or 0)
+
+    def get_latest_anchor(self, account_iban: str) -> BalanceAnchor | None:
+        """Return the most recent balance anchor for *account_iban*, or ``None``."""
+        cur = self._conn.execute(
+            """SELECT account_iban, anchor_date, booked, currency, source, fetched_at
+               FROM balance_anchors
+               WHERE account_iban = ?
+               ORDER BY anchor_date DESC, id DESC
+               LIMIT 1""",
+            (account_iban,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return BalanceAnchor(
+            account_iban=row[0],
+            anchor_date=date.fromisoformat(row[1]),
+            booked=Decimal(row[2]),
+            currency=row[3] or "EUR",
+            source=row[4] or "fints_hksal",
+            fetched_at=row[5],
         )
 
     def get_latest_booking_date(self, account_iban: str) -> date | None:

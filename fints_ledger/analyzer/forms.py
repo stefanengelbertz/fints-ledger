@@ -89,9 +89,7 @@ def planned_invests_form() -> html.Div:
 def _form_row(label: str, control: Any, *, cell_class: str | None = None) -> html.Tr:
     """Table row used by the planned-invests form: ``<label> | <control>``."""
     td_control = (
-        html.Td(className=cell_class, children=[control])
-        if cell_class is not None
-        else html.Td(control)
+        html.Td(className=cell_class, children=[control]) if cell_class is not None else html.Td(control)
     )
     return html.Tr(
         [

@@ -9,6 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from fints_ledger.database import BalanceAnchor
+
 
 def _read_only_connection_uri(db_path: Path) -> str:
     """Build a SQLite URI that opens the database in read-only mode."""
@@ -76,6 +78,42 @@ class TransactionReader:
                 )
             )
         return rows
+
+    def get_latest_anchor(self, account_iban: str) -> BalanceAnchor | None:
+        """Return the most recent :class:`BalanceAnchor` for *account_iban*.
+
+        Returns ``None`` when the database has not yet been migrated to schema
+        v2 (no ``balance_anchors`` table) or no anchor has been stored for the
+        requested account.
+        """
+        if self._conn is None:
+            return None
+        try:
+            cur = self._conn.execute(
+                """
+                SELECT account_iban, anchor_date, booked, currency, source, fetched_at
+                FROM balance_anchors
+                WHERE account_iban = ?
+                ORDER BY anchor_date DESC, id DESC
+                LIMIT 1
+                """,
+                (account_iban,),
+            )
+        except sqlite3.OperationalError:
+            # Pre-migration database (schema < 2) – behave as if no anchor exists.
+            return None
+
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return BalanceAnchor(
+            account_iban=row["account_iban"],
+            anchor_date=date.fromisoformat(row["anchor_date"]),
+            booked=Decimal(row["booked"]),
+            currency=row["currency"] or "EUR",
+            source=row["source"] or "fints_hksal",
+            fetched_at=row["fetched_at"],
+        )
 
     def get_transactions(
         self,

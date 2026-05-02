@@ -6,10 +6,6 @@ A simple tool for automated fetching and local archiving of bank account transac
 
 This tool connects to your bank via FinTS/HBCI, retrieves new transactions, and stores them in a local SQLite database with an optional CSV export. It is designed to run unattended via cron and includes retry logic with optional email notification on failure.
 
-![Transactions](/misc/screenshot_transactions.png)
-![Balance history](/misc/screenshot_balance_history.png)
-![Planned invests](/misc/screenshot_planned_invests.png)
-
 ## Prerequisites
 
 - **Python 3.12+**
@@ -210,6 +206,7 @@ sudo ./scripts/manage-analyzer-service-alpine.sh restart
 sudo ./scripts/manage-analyzer-service-alpine.sh stop
 sudo ./scripts/manage-analyzer-service-alpine.sh uninstall
 ./scripts/manage-analyzer-service-alpine.sh logs   # tail -n 200 stdout+stderr
+./scripts/manage-analyzer-service-alpine.sh tail   # follow logs live
 ```
 
 Service stdout/stderr are captured at `/var/log/<service>.out` and `/var/log/<service>.err` by OpenRC (override with `LOG_DIR=…`). On uninstall, logs are preserved by default; pass `REMOVE_LOGS=1` to delete them.
@@ -240,6 +237,54 @@ Optional flags:
 
 - install: `ENABLE_SERVICE=0`, `START_SERVICE=0`
 - uninstall: `STOP_SERVICE=0`, `DISABLE_SERVICE=0`, `INITD_PATH=/etc/init.d/<name>`
+
+#### Network exposure
+
+The analyser has **no authentication and no TLS**. The default bind address `127.0.0.1:8050` therefore keeps it local-only. To make it reachable from other hosts, pick the option that matches your trust model:
+
+1. **SSH tunnel (most secure, no service changes):** forward the port from a trusted client.
+  ```sh
+   ssh -L 8050:127.0.0.1:8050 user@alpine-host
+   # then open http://localhost:8050 in your browser
+  ```
+2. **Bind to a specific LAN IP** so only clients on that network segment can reach the port (still unauthenticated):
+  ```sh
+   sudo env ANALYZER_BIND=192.168.1.42:8050 ./scripts/manage-analyzer-service-alpine.sh install
+  ```
+3. **Bind to all interfaces** (`0.0.0.0:8050`) and place a **reverse proxy with Basic-Auth + TLS** in front (nginx, Caddy, Traefik). Do not expose the port directly to untrusted networks.
+  ```sh
+   sudo env ANALYZER_BIND=0.0.0.0:8050 ./scripts/manage-analyzer-service-alpine.sh install
+  ```
+
+`ANALYZER_BIND` is stored in `/etc/init.d/<service>` at install time, so subsequent `restart`/`status` calls pick it up automatically. To change it later, re-run `install` with a different value (the service is restarted in place).
+
+#### Absolute balance history
+
+The balance-over-time chart shows the **absolute account balance** whenever a recent
+booked-balance snapshot is available. Snapshots are stored in the new
+`balance_anchors` table (schema v2) and are produced by every fetch:
+
+- **Live mode** queries FinTS HKSAL/HISAL via `client.get_balance(...)`. If the
+  bank does not support that segment for an account, fetch still succeeds and
+  the analyser silently falls back to a relative cumulative line for that
+  account (the chart legend says *Balance (relative – no bank anchor available)*).
+- **Demo mode** (`--fetch-demo-data`) generates a deterministic anchor per
+  account so the absolute curve is plotted out of the box.
+
+Mechanics: the analyser computes the cumulative sum of booked transactions up
+to the anchor date and shifts the entire series by `anchor.booked − cumulative`.
+Past planned invests are excluded from the curve; future planned invests are
+projected onto the dashed “including planned invests” trace. The summary line
+under the table shows the latest anchor (`Last booked balance: … EUR (anchor
+YYYY-MM-DD, source fints_hksal)`).
+
+Schema migration is automatic: the first time `TransactionDB` opens an existing
+v1 archive, the `balance_anchors` table is added in place. No manual step is
+required.
+
+### Screenshots
+
+Transactions tabBalance history tabPlanned invests tab
 
 ### Remove local archive data (`--drop-data`)
 

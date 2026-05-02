@@ -49,6 +49,7 @@ def transactions_tab_children() -> list[Any]:
                             data=[],
                             page_size=25,
                             sort_action="native",
+                            sort_by=[{"column_id": "booking_date", "direction": "desc"}],
                             fixed_rows={"headers": True},
                             style_table={
                                 "overflowX": "auto",

@@ -81,9 +81,7 @@ def account_dropdown_options(
     return options, value
 
 
-def quick_range_dates(
-    which: str, summaries: list[AccountSummary], iban: str | None
-) -> tuple[date, date]:
+def quick_range_dates(which: str, summaries: list[AccountSummary], iban: str | None) -> tuple[date, date]:
     """Resolve 'week'/'month'/'year'/'all' to a (start_date, end_date) tuple."""
     today = date.today()
     if which == "week":
@@ -152,9 +150,7 @@ def build_layout(
     return layout, summaries
 
 
-def _account_filter_card(
-    options: list[dict[str, str]], default_value: str | None
-) -> dbc.Card:
+def _account_filter_card(options: list[dict[str, str]], default_value: str | None) -> dbc.Card:
     return dbc.Card(
         className="account-filter-card mb-3 shadow-sm border-0",
         children=[
@@ -236,8 +232,6 @@ def _main_tabs() -> dbc.Tabs:
     return dbc.Tabs(
         id="tabs-main",
         active_tab="tab-tx",
-        persistence=True,
-        persistence_type="local",
         className="mb-2",
         children=[
             dbc.Tab(

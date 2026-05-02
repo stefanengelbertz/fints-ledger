@@ -72,6 +72,7 @@ def register_callbacks(
     @app.callback(
         Output("table-transactions", "data"),
         Output("table-transactions", "columns"),
+        Output("table-transactions", "sort_by"),
         Output("graph-balance", "figure"),
         Output("txn-table-summary", "children"),
         Input("account-dd", "value"),
@@ -88,11 +89,13 @@ def register_callbacks(
         visible: list[str] | None,
         _na: int,
         _refresh: int,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Any, str]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], Any, str]:
+        default_sort = [{"column_id": "booking_date", "direction": "desc"}]
         if not iban:
             return (
                 [],
                 build_transaction_columns(visible),
+                default_sort,
                 empty_figure("Select an account."),
                 "",
             )
@@ -109,14 +112,23 @@ def register_callbacks(
             )
             data = build_transaction_table_data(merged, visible)
             cols = build_transaction_columns(visible)
-            fig = build_balance_figure(reader, invest_store, iban, df, dt)
-            summary = f"Showing {len(data)} row(s) (bookings and planned invests in range)."
-            return data, cols, fig, summary
+            anchor = reader.get_latest_anchor(iban)
+            fig = build_balance_figure(reader, invest_store, iban, df, dt, anchor=anchor)
+            summary_parts = [f"Showing {len(data)} row(s) (bookings and planned invests in range)."]
+            if anchor is not None:
+                summary_parts.append(
+                    f"Last booked balance: {anchor.booked} {anchor.currency} "
+                    f"(anchor {anchor.anchor_date.isoformat()}, source {anchor.source})."
+                )
+            else:
+                summary_parts.append("No bank-supplied balance anchor yet – chart shows a relative balance.")
+            return data, cols, default_sort, fig, " ".join(summary_parts)
         except Exception:
             logger.exception("Failed to refresh transactions table or balance chart.")
             return (
                 [],
                 build_transaction_columns(visible),
+                default_sort,
                 empty_figure("Error loading data — see server log for details."),
                 "Error loading data — see server log.",
             )

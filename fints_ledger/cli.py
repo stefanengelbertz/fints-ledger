@@ -182,7 +182,7 @@ def run_once(cfg: AppConfig) -> None:
     try:
         db.backup()
 
-        all_transactions = fetch_from_bank(
+        result = fetch_from_bank(
             cfg,
             username,
             pin,
@@ -192,7 +192,7 @@ def run_once(cfg: AppConfig) -> None:
         total_fetched = 0
         total_new = 0
 
-        for iban, txns in all_transactions.items():
+        for iban, txns in result.transactions.items():
             fetched, new = db.insert_transactions(txns)
             total_fetched += fetched
             total_new += new
@@ -205,6 +205,22 @@ def run_once(cfg: AppConfig) -> None:
                 fetched=fetched,
                 new=new,
                 status="success",
+            )
+
+        for iban, anchor in result.anchors.items():
+            db.insert_balance_anchor(
+                account_iban=anchor.account_iban,
+                anchor_date=anchor.anchor_date,
+                booked=anchor.booked,
+                currency=anchor.currency,
+                source=anchor.source,
+            )
+            logger.info(
+                "Stored balance anchor for %s on %s: %s %s",
+                iban,
+                anchor.anchor_date.isoformat(),
+                anchor.booked,
+                anchor.currency,
             )
 
         db.export_csv(cfg.archive.csv_export)

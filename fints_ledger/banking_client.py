@@ -13,14 +13,35 @@ from __future__ import annotations
 
 import logging
 import random
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 from .config import AppConfig
-from .database import Transaction
+from .database import BalanceAnchor, Transaction
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    """Outcome of a fetch cycle: per-account transactions and balance anchors.
+
+    ``anchors`` only contains entries for accounts where the bank delivered a
+    booked balance (HKSAL/HISAL); accounts that don't expose this segment are
+    silently omitted so the rest of the pipeline keeps working.
+    """
+
+    transactions: dict[str, list[Transaction]] = field(default_factory=dict)
+    anchors: dict[str, BalanceAnchor] = field(default_factory=dict)
+
+
+# Deterministic per-account opening balance for demo runs. The booked balance
+# is reconstructed as ``opening + sum(amounts)`` so the anchor faithfully
+# reflects the synthetic transaction history.
+_DEMO_OPENING_BALANCE = Decimal("1000.00")
+_DEMO_OPENING_STEP = Decimal("250.00")
 
 _DEMO_COUNTERPARTIES = [
     ("Stadtwerke Musterstadt", "DE12500105170648489890", "Monthly electricity"),
@@ -149,7 +170,7 @@ def fetch_transactions(
     pin: str,
     *,
     start_date: date | None = None,
-) -> dict[str, list[Transaction]]:
+) -> FetchResult:
     """Fetch transactions – from the bank in production, synthetic in demo mode.
 
     Parameters
@@ -165,24 +186,93 @@ def fetch_transactions(
 
     Returns
     -------
-    dict mapping account IBAN -> list of ``Transaction`` objects.
+    FetchResult
+        ``transactions`` maps IBAN -> list of :class:`Transaction`. ``anchors``
+        maps IBAN -> :class:`BalanceAnchor` for every account where a booked
+        balance was returned (live: HKSAL/HISAL; demo: synthetic).
     """
     if cfg.demo_mode:
         return _fetch_demo(cfg, start_date)
     return _fetch_live(cfg, username, pin, start_date=start_date)
 
 
-def _fetch_demo(cfg: AppConfig, start_date: date | None) -> dict[str, list[Transaction]]:
-    """Generate synthetic demo transactions for each account in ``cfg.accounts``."""
+def _fetch_demo(cfg: AppConfig, start_date: date | None) -> FetchResult:
+    """Generate synthetic demo transactions and balance anchors per account."""
     logger.info("DEMO mode – generating synthetic transactions (no bank connection).")
-    out: dict[str, list[Transaction]] = {}
+    today = date.today()
+    txns_by_iban: dict[str, list[Transaction]] = {}
+    anchors_by_iban: dict[str, BalanceAnchor] = {}
+
     for i, acct in enumerate(cfg.accounts):
         # Distinct RNG streams per account (stable across runs for the same account list).
         seed = 42 + i * 95
         txns = _generate_demo_transactions_for_account(acct.iban, start_date, seed)
-        out[acct.iban] = txns
-        logger.info("Generated %d demo transaction(s) for %s.", len(txns), acct.iban)
-    return out
+        txns_by_iban[acct.iban] = txns
+
+        opening = _DEMO_OPENING_BALANCE + Decimal(i) * _DEMO_OPENING_STEP
+        booked = opening + sum((t.amount for t in txns), start=Decimal("0"))
+        anchors_by_iban[acct.iban] = BalanceAnchor(
+            account_iban=acct.iban,
+            anchor_date=today,
+            booked=booked,
+            currency="EUR",
+            source="demo",
+        )
+
+        logger.info(
+            "Generated %d demo transaction(s) for %s (anchor %s = %s EUR).",
+            len(txns),
+            acct.iban,
+            today.isoformat(),
+            booked,
+        )
+
+    return FetchResult(transactions=txns_by_iban, anchors=anchors_by_iban)
+
+
+def _balance_response_to_anchor(
+    account_iban: str,
+    raw_balance: Any,
+    *,
+    fallback_date: date,
+) -> BalanceAnchor | None:
+    """Convert a python-fints balance response into a :class:`BalanceAnchor`.
+
+    Returns ``None`` if the response cannot be parsed (e.g. the bank omitted
+    the amount). All exceptions are caught by the caller, which logs a warning
+    and continues without an anchor for this account.
+    """
+    amount_obj = getattr(raw_balance, "amount", None)
+    if amount_obj is None:
+        logger.warning("Balance response for %s has no amount field.", account_iban)
+        return None
+
+    if hasattr(amount_obj, "amount"):
+        booked = Decimal(str(amount_obj.amount))
+        currency = getattr(amount_obj, "currency", None) or "EUR"
+    else:
+        booked = Decimal(str(amount_obj))
+        currency = getattr(raw_balance, "currency", None) or "EUR"
+
+    if str(getattr(raw_balance, "status", "C")).upper() == "D":
+        booked = -booked
+
+    bdate = getattr(raw_balance, "date", None)
+    if bdate is not None and not isinstance(bdate, date):
+        try:
+            bdate = date.fromisoformat(str(bdate))
+        except ValueError:
+            bdate = None
+    if bdate is None:
+        bdate = fallback_date
+
+    return BalanceAnchor(
+        account_iban=account_iban,
+        anchor_date=bdate,
+        booked=booked,
+        currency=currency,
+        source="fints_hksal",
+    )
 
 
 def _fetch_live(
@@ -191,8 +281,8 @@ def _fetch_live(
     pin: str,
     *,
     start_date: date | None = None,
-) -> dict[str, list[Transaction]]:
-    """Connect to the real bank via FinTS and fetch transactions."""
+) -> FetchResult:
+    """Connect to the real bank via FinTS and fetch transactions + balance."""
     from fints.client import FinTS3PinTanClient, NeedTANResponse
     from fints.models import SEPAAccount
     from fints.utils import minimal_interactive_cli_bootstrap
@@ -217,7 +307,8 @@ def _fetch_live(
     minimal_interactive_cli_bootstrap(client)
 
     configured_ibans = {a.iban for a in cfg.accounts}
-    results: dict[str, list[Transaction]] = {}
+    txns_by_iban: dict[str, list[Transaction]] = {}
+    anchors_by_iban: dict[str, BalanceAnchor] = {}
 
     with client:
         if client.init_tan_response:
@@ -259,7 +350,36 @@ def _fetch_live(
                 raw_txns = _handle_tan(client, raw_txns)
 
             transactions = [_mt940_to_transaction(iban, t) for t in raw_txns]
-            results[iban] = transactions
+            txns_by_iban[iban] = transactions
             logger.info("Received %d transaction(s) for %s.", len(transactions), iban)
 
-    return results
+            # Booked balance via HKSAL/HISAL. Best-effort: skip silently if
+            # the bank doesn't support the segment so transaction archival
+            # still succeeds.
+            try:
+                raw_balance = client.get_balance(sepa_account)
+                if isinstance(raw_balance, NeedTANResponse):
+                    raw_balance = _handle_tan(client, raw_balance)
+                anchor = _balance_response_to_anchor(iban, raw_balance, fallback_date=end)
+            except NotImplementedError:
+                logger.info("Bank does not support HKSAL for %s – skipping anchor.", iban)
+                anchor = None
+            except Exception:
+                logger.warning(
+                    "Failed to fetch booked balance for %s – skipping anchor.",
+                    iban,
+                    exc_info=True,
+                )
+                anchor = None
+
+            if anchor is not None:
+                anchors_by_iban[iban] = anchor
+                logger.info(
+                    "Anchor for %s on %s: %s %s",
+                    iban,
+                    anchor.anchor_date.isoformat(),
+                    anchor.booked,
+                    anchor.currency,
+                )
+
+    return FetchResult(transactions=txns_by_iban, anchors=anchors_by_iban)
