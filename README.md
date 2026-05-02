@@ -6,6 +6,10 @@ A simple tool for automated fetching and local archiving of bank account transac
 
 This tool connects to your bank via FinTS/HBCI, retrieves new transactions, and stores them in a local SQLite database with an optional CSV export. It is designed to run unattended via cron and includes retry logic with optional email notification on failure.
 
+![Transactions](/misc/screenshot_transactions.png)
+![Balance history](/misc/screenshot_balance_history.png)
+![Planned invests](/misc/screenshot_planned_invests.png)
+
 ## Prerequisites
 
 - **Python 3.12+**
