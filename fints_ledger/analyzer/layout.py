@@ -3,15 +3,14 @@
 This module orchestrates the top-level page layout: header, filter cards,
 and the tabbed content area. UI sub-modules handle the details:
 
-* :mod:`fints_ledger.analyzer.tables` — ``DataTable`` column specs,
-  row-flattening, conditional styles, and the planned-invests HTML table.
+* :mod:`fints_ledger.analyzer.tables` — ag-grid column definitions,
+  row-flattening, and the planned-invests HTML table.
 * :mod:`fints_ledger.analyzer.forms` — planned-invests add/edit form.
 * :mod:`fints_ledger.analyzer.tabs` — per-tab content builders.
 
-Helpers used by callbacks (``parse_date_input``, ``account_dropdown_options``,
-``quick_range_dates``) live here and are re-exported from the analyzer
-subpackage for convenience. Table helpers are also re-exported so existing
-imports via ``fints_ledger.analyzer.layout`` keep working.
+Small helpers used by callbacks (``parse_date_input``,
+``account_dropdown_options``, ``quick_range_dates``, ``account_date_bounds``)
+also live here.
 """
 
 from __future__ import annotations
@@ -20,39 +19,33 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import dash_bootstrap_components as dbc
+import dash_mantine_components as dmc
 from dash import dcc, html
 
 from fints_ledger.analyzer.data_access import AccountSummary, TransactionReader
-from fints_ledger.analyzer.tables import (
-    OPTIONAL_TXN_COLUMNS,
-    build_transaction_columns,
-    build_transaction_table_data,
-    merge_txn_and_invest_rows,
-    planned_invests_table,
-    txn_table_conditional_style,
-)
+from fints_ledger.analyzer.header import top_app_bar
+from fints_ledger.analyzer.invest_store import InvestStore
+from fints_ledger.analyzer.settings import settings_tab_children
+from fints_ledger.analyzer.sidebar import icon_sidebar
 from fints_ledger.analyzer.tabs import (
     balance_tab_children,
     invests_tab_children,
     transactions_tab_children,
 )
+from fints_ledger.analyzer.unlock_modal import unlock_modal
+from fints_ledger.app_state import AppState
 
 __all__ = [
-    "OPTIONAL_TXN_COLUMNS",
     "account_dropdown_options",
     "build_layout",
-    "build_transaction_columns",
-    "build_transaction_table_data",
-    "merge_txn_and_invest_rows",
     "parse_date_input",
-    "planned_invests_table",
     "quick_range_dates",
-    "txn_table_conditional_style",
+    "unpack_date_range",
 ]
 
 
 def parse_date_input(value: Any) -> date | None:
-    """Normalize Dash date props (often ``datetime`` from *DatePickerRange*) to ``date``."""
+    """Normalize Dash date props (string / ``datetime`` / ``date``) to ``date``."""
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -69,6 +62,26 @@ def parse_date_input(value: Any) -> date | None:
     return None
 
 
+def unpack_date_range(value: Any) -> tuple[date | None, date | None]:
+    """Normalise ``dmc.DatePickerInput`` (type=range) ``value`` to ``(start, end)``.
+
+    The component delivers either ``None``, ``[start, end]``, or ``(start, end)``,
+    where each element can be a date string, ``datetime``, ``date``, or ``None``.
+    Returns ``(None, None)`` when the input does not contain two date-like items.
+    """
+    if value is None:
+        return None, None
+    if isinstance(value, (list, tuple)):
+        if len(value) < 2:
+            return None, None
+        start = parse_date_input(value[0])
+        end = parse_date_input(value[1])
+        return start, end
+    # Be tolerant: a single date treats it as a single-day range (debugging aid).
+    single = parse_date_input(value)
+    return single, single
+
+
 def account_dropdown_options(
     summaries: list[AccountSummary], iban_labels: dict[str, str]
 ) -> tuple[list[dict[str, str]], str | None]:
@@ -81,7 +94,12 @@ def account_dropdown_options(
     return options, value
 
 
-def quick_range_dates(which: str, summaries: list[AccountSummary], iban: str | None) -> tuple[date, date]:
+def quick_range_dates(
+    which: str,
+    summaries: list[AccountSummary],
+    iban: str | None,
+    invest_store: InvestStore | None = None,
+) -> tuple[date, date]:
     """Resolve 'week'/'month'/'year'/'all' to a (start_date, end_date) tuple."""
     today = date.today()
     if which == "week":
@@ -90,11 +108,59 @@ def quick_range_dates(which: str, summaries: list[AccountSummary], iban: str | N
         return today - timedelta(days=31), today
     if which == "year":
         return today - timedelta(days=365), today
+    if which == "all" and iban:
+        candidates: list[date] = [today]
+        for s in summaries:
+            if s.iban != iban:
+                continue
+            if s.first_booking_date:
+                candidates.append(s.first_booking_date)
+            if s.last_booking_date:
+                candidates.append(s.last_booking_date)
+            if s.first_anchor_date:
+                candidates.append(s.first_anchor_date)
+            if s.last_anchor_date:
+                candidates.append(s.last_anchor_date)
+        if invest_store is not None:
+            for inv in invest_store.list_for_account(iban, include_inactive=False):
+                candidates.append(date.fromisoformat(inv["date"]))
+        if len(candidates) > 1:
+            return min(candidates), max(candidates)
     if iban:
         for s in summaries:
             if s.iban == iban and s.first_booking_date and s.last_booking_date:
                 return s.first_booking_date, max(s.last_booking_date, today)
     return today - timedelta(days=90), today
+
+
+def account_date_bounds(
+    reader: TransactionReader,
+    invest_store: InvestStore,
+    summaries: list[AccountSummary],
+    iban: str | None,
+) -> tuple[date | None, date | None]:
+    """Union of transaction, anchor, and *active* planned-invest dates for the date picker."""
+    del reader  # currently unused — kept for symmetry with the AccountSummary source.
+    if not iban:
+        return None, None
+    today = date.today()
+    candidates: list[date] = [today]
+    for s in summaries:
+        if s.iban != iban:
+            continue
+        if s.first_booking_date:
+            candidates.append(s.first_booking_date)
+        if s.last_booking_date:
+            candidates.append(s.last_booking_date)
+        if s.first_anchor_date:
+            candidates.append(s.first_anchor_date)
+        if s.last_anchor_date:
+            candidates.append(s.last_anchor_date)
+    for inv in invest_store.list_for_account(iban, include_inactive=False):
+        candidates.append(date.fromisoformat(inv["date"]))
+    if len(candidates) <= 1:
+        return None, None
+    return min(candidates), max(candidates)
 
 
 def _no_database_banner(reader: TransactionReader) -> list[Any]:
@@ -111,7 +177,9 @@ def _no_database_banner(reader: TransactionReader) -> list[Any]:
 
 def build_layout(
     reader: TransactionReader,
+    invest_store: InvestStore,
     iban_labels: dict[str, str],
+    state: AppState,
 ) -> tuple[dbc.Container, list[AccountSummary]]:
     """Build the analyser's root layout. Returns ``(layout, summaries)``.
 
@@ -124,66 +192,77 @@ def build_layout(
     today = date.today()
     default_start, default_end = today - timedelta(days=31), today
 
+    initial_yaml = ""
+    try:
+        if state.config_path.is_file():
+            initial_yaml = state.config_path.read_text(encoding="utf-8")
+    except OSError:
+        initial_yaml = ""
+
+    unlocked = state.is_unlocked()
+    min_b, max_b = account_date_bounds(reader, invest_store, summaries, default_value)
+
     layout = dbc.Container(
         fluid=True,
-        className="app-shell py-4",
+        className="app-shell py-3",
         children=[
-            html.Header(
-                [
-                    html.H1(
-                        "FinTS Ledger — Transaction Analyser",
-                        className="app-title h3 mb-1",
-                    ),
-                    html.P(
-                        "Account activity, balance, and planned investments.",
-                        className="text-muted small mb-3",
-                    ),
-                ]
-            ),
+            top_app_bar(options, default_value, unlocked=unlocked),
             html.Div(id="banner-no-db", children=_no_database_banner(reader)),
-            _account_filter_card(options, default_value),
-            _time_range_filter_card(default_start, default_end),
-            _main_tabs(),
+            dbc.Row(
+                className="g-3 analyzer-shell-row align-items-stretch flex-md-nowrap",
+                children=[
+                    dbc.Col(
+                        width=12,
+                        md="auto",
+                        className="analyzer-sidebar-col d-flex col-12 col-md-auto",
+                        children=icon_sidebar(),
+                    ),
+                    dbc.Col(
+                        className="analyzer-main-col col-12 col-md min-w-0",
+                        children=[
+                            _time_range_filter_card(default_start, default_end, min_b, max_b),
+                            _main_tabs(initial_yaml, state),
+                        ],
+                    ),
+                ],
+            ),
+            unlock_modal(),
+            dcc.Store(id="settings-yaml-snapshot", data=initial_yaml),
         ],
     )
 
     return layout, summaries
 
 
-def _account_filter_card(options: list[dict[str, str]], default_value: str | None) -> dbc.Card:
-    return dbc.Card(
-        className="account-filter-card mb-3 shadow-sm border-0",
-        children=[
-            dbc.CardBody(
-                [
-                    dbc.Label(
-                        "Account",
-                        className="filter-field-label fw-semibold small",
-                    ),
-                    dcc.Dropdown(
-                        id="account-dd",
-                        options=options,
-                        value=default_value,
-                        clearable=False,
-                        searchable=False,
-                        className="mt-1 filter-dd-account",
-                        style={"maxWidth": "420px"},
-                        persistence=True,
-                        persistence_type="local",
-                    ),
-                ]
-            ),
-        ],
-    )
-
-
-def _time_range_filter_card(default_start: date, default_end: date) -> dbc.Card:
+def _time_range_filter_card(
+    default_start: date,
+    default_end: date,
+    min_d: date | None,
+    max_d: date | None,
+) -> dbc.Card:
     quick_buttons = [
         ("Last week", "btn-rq-week"),
         ("Last month", "btn-rq-month"),
         ("Last year", "btn-rq-year"),
         ("All", "btn-rq-all"),
     ]
+    dp_extra: dict[str, Any] = {
+        "id": "date-range-main",
+        "type": "range",
+        "value": [default_start.isoformat(), default_end.isoformat()],
+        "valueFormat": "YYYY-MM-DD",
+        "clearable": False,
+        "placeholder": "YYYY-MM-DD – YYYY-MM-DD",
+        "className": "flex-grow-1 filter-dp-range",
+        "style": {"minWidth": "260px"},
+        "persistence": True,
+        "persistence_type": "local",
+    }
+    if min_d is not None:
+        dp_extra["minDate"] = min_d.isoformat()
+    if max_d is not None:
+        dp_extra["maxDate"] = max_d.isoformat()
+
     return dbc.Card(
         className="time-range-filter-card toolbar-sticky mb-3 border-0 shadow-sm pill-toolbar",
         children=[
@@ -194,7 +273,7 @@ def _time_range_filter_card(default_start: date, default_end: date) -> dbc.Card:
                         className="filter-field-label fw-semibold small d-block mb-2",
                     ),
                     html.Div(
-                        className="d-flex flex-wrap gap-2 align-items-center",
+                        className="d-flex flex-wrap flex-md-nowrap gap-2 align-items-center time-range-inner",
                         children=[
                             dbc.ButtonGroup(
                                 [
@@ -210,16 +289,7 @@ def _time_range_filter_card(default_start: date, default_end: date) -> dbc.Card:
                                 ],
                                 className="me-1",
                             ),
-                            dcc.DatePickerRange(
-                                id="date-range-main",
-                                start_date=default_start.isoformat(),
-                                end_date=default_end.isoformat(),
-                                display_format="YYYY-MM-DD",
-                                className="flex-grow-1 filter-dp-range",
-                                style={"minWidth": "260px", "color": "#212529"},
-                                persistence=True,
-                                persistence_type="local",
-                            ),
+                            dmc.DatePickerInput(**dp_extra),
                         ],
                     ),
                 ]
@@ -228,7 +298,7 @@ def _time_range_filter_card(default_start: date, default_end: date) -> dbc.Card:
     )
 
 
-def _main_tabs() -> dbc.Tabs:
+def _main_tabs(initial_yaml: str, state: AppState) -> dbc.Tabs:
     return dbc.Tabs(
         id="tabs-main",
         active_tab="tab-tx",
@@ -250,6 +320,12 @@ def _main_tabs() -> dbc.Tabs:
                 invests_tab_children(),
                 label="Invests",
                 tab_id="tab-inv",
+                tab_class_name="px-1",
+            ),
+            dbc.Tab(
+                settings_tab_children(state=state, initial_yaml=initial_yaml),
+                label="Settings",
+                tab_id="tab-set",
                 tab_class_name="px-1",
             ),
         ],

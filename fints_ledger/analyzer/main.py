@@ -1,80 +1,121 @@
 """Dash web UI for the Transaction Analyser.
 
-This module is the public façade of the analyser package. Layout,
-callbacks, and charts live in dedicated modules; here we only wire
-them together into a ``Dash`` app and expose the CLI/WSGI entry points.
-
-Public API (preserved for backward compatibility):
-
-* :func:`build_app`           — construct a Dash app from data stores
-* :func:`create_analyzer_app` — create an app from :class:`AppConfig`
-* :func:`close_analyzer_app`  — dispose data stores attached to an app
-* :func:`run_analyzer`        — launch Dash's dev server for local use
-* :func:`create_wsgi_server`  — Gunicorn factory (re-exported from
-  :mod:`fints_ledger.analyzer.wsgi`)
+Wires layout, callbacks, background fetch scheduler, and WSGI factory.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 
+import dash_ag_grid as dag
 import dash_bootstrap_components as dbc
+import dash_mantine_components as dmc
 from dash import Dash
 
 from fints_ledger.analyzer.callbacks import register_callbacks
 from fints_ledger.analyzer.data_access import TransactionReader
 from fints_ledger.analyzer.invest_store import InvestStore
 from fints_ledger.analyzer.layout import build_layout
-from fints_ledger.analyzer.wsgi import create_wsgi_server
+from fints_ledger.app_state import AppState
 from fints_ledger.config import AppConfig
+from fints_ledger.scheduler import FetchScheduler
 
 __all__ = [
     "build_app",
-    "create_analyzer_app",
     "close_analyzer_app",
-    "run_analyzer",
+    "create_analyzer_app",
     "create_wsgi_server",
 ]
 
 logger = logging.getLogger(__name__)
+
+_ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
 
 
 def build_app(
     reader: TransactionReader,
     invest_store: InvestStore,
     iban_labels: dict[str, str],
+    state: AppState,
 ) -> Dash:
-    """Construct a ``Dash`` app backed by *reader* and *invest_store*."""
-    assets_folder = os.path.join(os.path.dirname(__file__), "assets")
+    """Construct a ``Dash`` app backed by *reader*, *invest_store*, and *state*."""
     app = Dash(
         __name__,
-        title="Transaction Analyser",
+        title="FinTS Ledger",
         suppress_callback_exceptions=True,
-        external_stylesheets=[dbc.themes.LUX],
-        assets_folder=assets_folder,
+        external_stylesheets=[
+            dbc.themes.BOOTSTRAP,
+            # Legacy ag-grid theming so the className toggle (light / dark)
+            # driven by the active-theme store keeps working.
+            dag.themes.BASE,
+            dag.themes.QUARTZ,
+        ],
+        assets_folder=_ASSETS_DIR,
     )
 
-    layout, summaries = build_layout(reader, iban_labels)
-    app.layout = layout
+    layout, summaries = build_layout(reader, invest_store, iban_labels, state)
+    app.layout = dmc.MantineProvider(
+        id="mantine-provider",
+        theme={
+            "primaryColor": "blue",
+            "fontFamily": "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
+            "defaultRadius": "md",
+        },
+        defaultColorScheme="light",
+        children=layout,
+    )
 
-    register_callbacks(app, reader, invest_store, summaries)
+    register_callbacks(app, reader, invest_store, summaries, state)
     return app
 
 
-def create_analyzer_app(cfg: AppConfig) -> Dash:
-    """Create a Dash app instance with attached data stores for *cfg*."""
+def create_analyzer_app(cfg: AppConfig, state: AppState) -> Dash:
+    """Create a Dash app with stores, callbacks, and :class:`FetchScheduler`."""
     reader = TransactionReader(cfg.archive.database)
     invest_store = InvestStore(cfg.analyzer.invests_database)
     iban_labels = {a.iban: (a.label or a.iban) for a in cfg.accounts}
-    app = build_app(reader, invest_store, iban_labels)
+    app = build_app(reader, invest_store, iban_labels, state)
     app._banking_reader = reader
     app._banking_invest_store = invest_store
+    app._app_state = state
+
+    sched = FetchScheduler(state)
+    sched.start()
+    state.set_scheduler(sched)
+    app._fetch_scheduler = sched
+
+    if cfg.sync.run_on_startup and state.is_unlocked():
+
+        def _delayed_first_fetch() -> None:
+            time.sleep(1.5)
+            try:
+                sched.trigger_now()
+            except Exception:
+                logger.debug("run_on_startup fetch failed", exc_info=True)
+
+        threading.Thread(target=_delayed_first_fetch, daemon=True).start()
+
     return app
 
 
 def close_analyzer_app(app: Dash) -> None:
-    """Close data stores attached to *app* (idempotent)."""
+    """Close data stores and stop the fetch scheduler (idempotent)."""
+    sched = getattr(app, "_fetch_scheduler", None)
+    if sched is not None:
+        # APScheduler logs a noisy shutdown banner; silence it for the duration.
+        logging.getLogger("apscheduler").disabled = True
+        logging.getLogger("apscheduler.scheduler").disabled = True
+        try:
+            sched.shutdown(wait=True)
+        finally:
+            app._fetch_scheduler = None
+            st = getattr(app, "_app_state", None)
+            if st is not None:
+                st.set_scheduler(None)
+
     reader = getattr(app, "_banking_reader", None)
     invest_store = getattr(app, "_banking_invest_store", None)
 
@@ -91,15 +132,6 @@ def close_analyzer_app(app: Dash) -> None:
             app._banking_invest_store = None
 
 
-def run_analyzer(cfg: AppConfig) -> None:
-    """Start the Dash server using paths and host/port from *cfg*."""
-    app = create_analyzer_app(cfg)
-    try:
-        logger.info(
-            "Starting Transaction Analyser on http://%s:%s/",
-            cfg.analyzer.host,
-            cfg.analyzer.port,
-        )
-        app.run(host=cfg.analyzer.host, port=cfg.analyzer.port, debug=False)
-    finally:
-        close_analyzer_app(app)
+# Re-exported for the historical import path ``fints_ledger.analyzer.main.create_wsgi_server``.
+# Imported lazily to avoid a circular import (wsgi imports back from this module).
+from fints_ledger.analyzer.wsgi import create_wsgi_server  # noqa: E402

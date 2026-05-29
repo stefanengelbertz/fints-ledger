@@ -29,19 +29,27 @@ retry:
   delay_minutes: 15        # Wait time between retry attempts
 
 # Optional email notification on failure (after all retries exhausted).
+# SMTP password is read from credentials.enc (field smtp_password), not from env.
 notification:
   enabled: false
   smtp_host: "smtp.example.com"
   smtp_port: 587
   smtp_use_tls: true
   smtp_username: "user@example.com"
-  smtp_password_env: "BANKING_SMTP_PASSWORD"  # Name of env var holding SMTP password
   from_address: "banking-bot@example.com"
   to_addresses:
     - "admin@example.com"
   subject_prefix: "[FinTS Ledger]"
 
-# Optional Transaction Analyser (Dash UI). Used only with: python fints-ledger.py --analyze
+# Background fetch in the all-in-one web process (APScheduler).
+sync:
+  enabled: false
+  interval_minutes: 360
+  jitter_seconds: 30
+  run_on_startup: false
+  retry_in_schedule: true
+
+# Transaction Analyser (Dash UI) — started with: python fints-ledger.py
 analyzer:
   host: "127.0.0.1"
   port: 8050

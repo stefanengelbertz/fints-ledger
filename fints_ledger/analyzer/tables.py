@@ -1,8 +1,9 @@
 """Table-oriented helpers for the analyser UI.
 
-This module owns the ``DataTable`` column spec, row-flattening, conditional
-styling, and the HTML table that renders the list of planned invests with
-per-row edit/delete actions.
+This module owns the ag-grid ``columnDefs`` for the transactions table,
+row-flattening for the merged transactions + planned-invests view, and the
+HTML table that renders the list of planned invests with per-row
+edit/delete actions.
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ from typing import Any
 
 import dash_bootstrap_components as dbc
 from dash import dcc, html
-from dash.dash_table.Format import Format, Group, Scheme
 from dash_iconify import DashIconify
 
 from fints_ledger.analyzer.data_access import TransactionReader
@@ -29,45 +29,65 @@ OPTIONAL_TXN_COLUMNS: list[dict[str, str]] = [
     {"key": "end_to_end_ref", "name": "End-to-end ref"},
 ]
 
+# ag-grid ``valueFormatter`` for the Amount column — fixed 2 decimals,
+# thousand grouping, locale-independent. Executed clientside.
+_AMOUNT_FORMATTER = {
+    "function": (
+        "params.value == null ? '' : "
+        "Number(params.value).toLocaleString('en-US', "
+        "{minimumFractionDigits: 2, maximumFractionDigits: 2})"
+    )
+}
 
-def txn_table_conditional_style() -> list[dict[str, Any]]:
-    """Explicit hex colors — CSS variables are unreliable inside DataTable inline styles.
-
-    Amount colors chosen for acceptable contrast on both light and dark row backgrounds
-    (dark mode row bg is overridden via app.css + data-bs-theme).
-    """
-    return [
-        {"if": {"row_index": "even"}, "backgroundColor": "#ffffff"},
-        {"if": {"row_index": "odd"}, "backgroundColor": "#f3f4f6"},
-        {"if": {"column_id": "amount", "filter_query": "{amount} < 0"}, "color": "#e03131"},
-        {"if": {"column_id": "amount", "filter_query": "{amount} > 0"}, "color": "#2b8a3e"},
-    ]
+# Conditional class for the Amount column — Bootstrap 5.3 emphasis classes
+# automatically follow the active `data-bs-theme` token.
+_AMOUNT_CELL_CLASS_RULES = {
+    "txn-amount-positive": "params.value > 0",
+    "txn-amount-negative": "params.value < 0",
+}
 
 
 def build_transaction_columns(visible_optional: list[str] | None) -> list[dict[str, Any]]:
-    """Build the DataTable columns spec given which optional columns are visible."""
+    """Build the ag-grid ``columnDefs`` given which optional columns are visible."""
     vis = set(visible_optional or [])
     cols: list[dict[str, Any]] = [
-        {"name": "Date", "id": "booking_date"},
-        {"name": "Type", "id": "entry_type"},
+        {"field": "booking_date", "headerName": "Date", "width": 120, "pinned": "left"},
+        {"field": "entry_type", "headerName": "Type", "width": 110},
         {
-            "name": "Amount",
-            "id": "amount",
-            "type": "numeric",
-            "format": Format(precision=2, scheme=Scheme.fixed, group=Group.yes),
+            "field": "amount",
+            "headerName": "Amount",
+            "type": "rightAligned",
+            "width": 140,
+            "valueFormatter": _AMOUNT_FORMATTER,
+            "cellClassRules": _AMOUNT_CELL_CLASS_RULES,
+            "filter": "agNumberColumnFilter",
         },
-        {"name": "CCY", "id": "currency"},
+        {"field": "currency", "headerName": "CCY", "width": 80},
     ]
+    optional_widths = {
+        "purpose": 260,
+        "booking_text": 220,
+        "applicant_name": 200,
+        "applicant_iban": 220,
+        "value_date": 120,
+        "end_to_end_ref": 200,
+    }
     for meta in OPTIONAL_TXN_COLUMNS:
         if meta["key"] in vis:
-            cols.append({"name": meta["name"], "id": meta["key"]})
+            cols.append(
+                {
+                    "field": meta["key"],
+                    "headerName": meta["name"],
+                    "width": optional_widths.get(meta["key"], 160),
+                }
+            )
     return cols
 
 
 def build_transaction_table_data(
     merged_rows: list[dict[str, Any]], visible_optional: list[str] | None
 ) -> list[dict[str, Any]]:
-    """Flatten merged transaction rows for DataTable ``data`` prop."""
+    """Flatten merged transaction rows for the ag-grid ``rowData`` prop."""
     vis = set(visible_optional or [])
     out: list[dict[str, Any]] = []
     for r in merged_rows:

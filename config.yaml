@@ -1,0 +1,41 @@
+fints:
+  blz: '50010517'
+  endpoint: https://fints.ing.de/fints/
+  product_id: your-registered-product-id
+accounts:
+- iban: DE89500105170123456789
+  label: Checking Account
+- iban: DE89500105170987654321
+  label: Savings Account
+archive:
+  database: var/data/transactions.db
+  csv_export: var/data/transactions.csv
+logging:
+  level: INFO
+  file: var/logs/banking.log
+  max_bytes: 5242880
+  backup_count: 3
+retry:
+  max_attempts: 3
+  delay_minutes: 15
+notification:
+  enabled: false
+  smtp_host: smtp.example.com
+  smtp_port: 587
+  smtp_use_tls: true
+  smtp_username: user@example.com
+  from_address: banking-bot@example.com
+  to_addresses:
+  - admin@example.com
+  subject_prefix: '[FinTS Ledger]'
+analyzer:
+  host: 127.0.0.1
+  port: 8050
+  invests_database: var/data/invests.db
+sync:
+  enabled: false
+  interval_minutes: 360
+  jitter_seconds: 30
+  run_on_startup: false
+  retry_in_schedule: true
+credential_file: var/credentials.enc

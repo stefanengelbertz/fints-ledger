@@ -20,12 +20,14 @@ def _read_only_connection_uri(db_path: Path) -> str:
 
 @dataclass(frozen=True)
 class AccountSummary:
-    """Per-account aggregates derived from stored transactions."""
+    """Per-account aggregates derived from stored transactions and anchors."""
 
     iban: str
     transaction_count: int
     first_booking_date: date | None
     last_booking_date: date | None
+    first_anchor_date: date | None = None
+    last_anchor_date: date | None = None
 
 
 class TransactionReader:
@@ -58,13 +60,17 @@ class TransactionReader:
             return []
         cur = self._conn.execute(
             """
-            SELECT account_iban AS iban,
+            SELECT t.account_iban AS iban,
                    COUNT(*) AS cnt,
-                   MIN(booking_date) AS first_d,
-                   MAX(booking_date) AS last_d
-            FROM transactions
-            GROUP BY account_iban
-            ORDER BY account_iban
+                   MIN(t.booking_date) AS first_d,
+                   MAX(t.booking_date) AS last_d,
+                   (SELECT MIN(b.anchor_date) FROM balance_anchors b
+                    WHERE b.account_iban = t.account_iban) AS first_anchor,
+                   (SELECT MAX(b.anchor_date) FROM balance_anchors b
+                    WHERE b.account_iban = t.account_iban) AS last_anchor
+            FROM transactions t
+            GROUP BY t.account_iban
+            ORDER BY t.account_iban
             """
         )
         rows: list[AccountSummary] = []
@@ -75,6 +81,8 @@ class TransactionReader:
                     transaction_count=int(r["cnt"]),
                     first_booking_date=(date.fromisoformat(r["first_d"]) if r["first_d"] else None),
                     last_booking_date=(date.fromisoformat(r["last_d"]) if r["last_d"] else None),
+                    first_anchor_date=(date.fromisoformat(r["first_anchor"]) if r["first_anchor"] else None),
+                    last_anchor_date=(date.fromisoformat(r["last_anchor"]) if r["last_anchor"] else None),
                 )
             )
         return rows
@@ -114,6 +122,88 @@ class TransactionReader:
             source=row["source"] or "fints_hksal",
             fetched_at=row["fetched_at"],
         )
+
+    def get_anchors(
+        self,
+        account_iban: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[BalanceAnchor]:
+        """Return balance anchors for *account_iban*, ordered by date then id."""
+        if self._conn is None:
+            return []
+        try:
+            clauses = ["account_iban = ?"]
+            params: list[Any] = [account_iban]
+            if date_from is not None:
+                clauses.append("anchor_date >= ?")
+                params.append(date_from.isoformat())
+            if date_to is not None:
+                clauses.append("anchor_date <= ?")
+                params.append(date_to.isoformat())
+            where_sql = " AND ".join(clauses)
+            cur = self._conn.execute(
+                f"""SELECT account_iban, anchor_date, booked, currency, source, fetched_at
+                    FROM balance_anchors
+                    WHERE {where_sql}
+                    ORDER BY anchor_date ASC, id ASC""",
+                params,
+            )
+        except sqlite3.OperationalError:
+            return []
+        out: list[BalanceAnchor] = []
+        for row in cur.fetchall():
+            out.append(
+                BalanceAnchor(
+                    account_iban=row["account_iban"],
+                    anchor_date=date.fromisoformat(row["anchor_date"]),
+                    booked=Decimal(row["booked"]),
+                    currency=row["currency"] or "EUR",
+                    source=row["source"] or "fints_hksal",
+                    fetched_at=row["fetched_at"],
+                )
+            )
+        return out
+
+    def count_anchors(self, account_iban: str) -> int:
+        """Return number of stored balance anchors for *account_iban*."""
+        if self._conn is None:
+            return 0
+        try:
+            cur = self._conn.execute(
+                "SELECT COUNT(*) FROM balance_anchors WHERE account_iban = ?",
+                (account_iban,),
+            )
+            row = cur.fetchone()
+            return int(row[0]) if row and row[0] is not None else 0
+        except sqlite3.OperationalError:
+            return 0
+
+    def get_latest_fetch_log(self) -> dict[str, Any] | None:
+        """Return the latest ``fetch_log`` row or ``None`` (read-only)."""
+        if self._conn is None:
+            return None
+        try:
+            cur = self._conn.execute(
+                """SELECT id, account_iban, fetch_date, from_date, to_date,
+                          transactions_fetched, transactions_new, status
+                   FROM fetch_log ORDER BY id DESC LIMIT 1"""
+            )
+        except sqlite3.OperationalError:
+            return None
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "id": row[0],
+            "account_iban": row[1],
+            "fetch_date": row[2],
+            "from_date": row[3],
+            "to_date": row[4],
+            "transactions_fetched": row[5],
+            "transactions_new": row[6],
+            "status": row[7],
+        }
 
     def get_transactions(
         self,

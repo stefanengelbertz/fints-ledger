@@ -15,7 +15,7 @@ def test_store_and_load_roundtrip(tmp_path: Path, master_key: str) -> None:
     store_credentials(creds_path, "alice", "secret-pin")
 
     loaded = load_credentials(creds_path)
-    assert loaded == {"username": "alice", "pin": "secret-pin"}
+    assert loaded == {"username": "alice", "pin": "secret-pin", "smtp_password": ""}
 
 
 def test_load_raises_with_wrong_master_key(
@@ -44,7 +44,7 @@ def test_explicit_master_key_overrides_env(tmp_path: Path, monkeypatch: pytest.M
     # BANKING_MASTER_KEY deliberately unset; rely on explicit key for load too.
     monkeypatch.delenv("BANKING_MASTER_KEY", raising=False)
     loaded = load_credentials(creds_path, master_key="explicit-key")
-    assert loaded == {"username": "bob", "pin": "pin-2"}
+    assert loaded == {"username": "bob", "pin": "pin-2", "smtp_password": ""}
 
 
 def test_missing_env_var_raises_when_no_explicit_key(tmp_path: Path) -> None:

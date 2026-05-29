@@ -1,49 +1,35 @@
-"""Smoke tests for the CLI entry points."""
+"""Smoke tests for the all-in-one launcher."""
 
 from __future__ import annotations
 
-import subprocess
-import sys
-from pathlib import Path
 
-import pytest
+def test_cli_main_is_callable() -> None:
+    from fints_ledger.cli import main
 
-from fints_ledger.cli import build_parser as build_ledger_parser
-from fints_ledger.credentials_cli import build_parser as build_creds_parser
+    assert callable(main)
 
 
-def test_ledger_parser_help_contains_main_options(capsys: pytest.CaptureFixture[str]) -> None:
-    parser = build_ledger_parser(Path("/tmp"))
-    with pytest.raises(SystemExit) as exc:
-        parser.parse_args(["--help"])
-    assert exc.value.code == 0
-    out = capsys.readouterr().out
-    for flag in ("--fetch-data", "--fetch-demo-data", "--analyze", "--drop-data"):
-        assert flag in out
+def test_cli_setup_logging_import() -> None:
+    import tempfile
+    from pathlib import Path
+    from textwrap import dedent
 
+    from fints_ledger.cli import setup_logging
+    from fints_ledger.config import load_config
 
-def test_credentials_parser_requires_subcommand() -> None:
-    parser = build_creds_parser()
-    with pytest.raises(SystemExit):
-        parser.parse_args([])
-
-
-@pytest.mark.parametrize("cmd", ["store", "verify"])
-def test_credentials_parser_accepts_subcommands(cmd: str) -> None:
-    parser = build_creds_parser()
-    args = parser.parse_args([cmd])
-    assert args.command == cmd
-
-
-def test_root_script_help_smoke() -> None:
-    """``python fints-ledger.py --help`` must exit cleanly from the repo root."""
-    repo_root = Path(__file__).resolve().parent.parent
-    result = subprocess.run(
-        [sys.executable, "fints-ledger.py", "--help"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=30,
+    tmp = Path(tempfile.mkdtemp()) / "c.yaml"
+    tmp.write_text(
+        dedent(
+            """
+            fints:
+              blz: "12345678"
+              endpoint: "https://bank.example/fints"
+              product_id: "p"
+            accounts:
+              - iban: "DE89370400440532013000"
+            """
+        ),
+        encoding="utf-8",
     )
-    assert result.returncode == 0
-    assert "fints-ledger" in result.stdout
+    cfg = load_config(tmp)
+    setup_logging(cfg)

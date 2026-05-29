@@ -6,48 +6,9 @@ from datetime import date
 from decimal import Decimal
 
 from fints_ledger.banking_client import (
-    FetchResult,
     _balance_response_to_anchor,
-    fetch_transactions,
+    _generate_demo_transactions_for_account,
 )
-from fints_ledger.config import get_demo_config
-from fints_ledger.database import BalanceAnchor
-
-
-def test_demo_fetch_returns_anchor_per_configured_account() -> None:
-    cfg = get_demo_config()
-    result = fetch_transactions(cfg, "demo", "demo")
-
-    assert isinstance(result, FetchResult)
-    expected_ibans = {a.iban for a in cfg.accounts}
-    assert set(result.transactions.keys()) == expected_ibans
-    assert set(result.anchors.keys()) == expected_ibans
-
-    today = date.today()
-    for i, acct in enumerate(cfg.accounts):
-        txns = result.transactions[acct.iban]
-        anchor = result.anchors[acct.iban]
-
-        assert isinstance(anchor, BalanceAnchor)
-        assert anchor.account_iban == acct.iban
-        assert anchor.anchor_date == today
-        assert anchor.currency == "EUR"
-        assert anchor.source == "demo"
-
-        # booked = opening + sum(amounts); opening grows per account index.
-        opening = Decimal("1000.00") + Decimal(i) * Decimal("250.00")
-        expected_booked = opening + sum((t.amount for t in txns), start=Decimal("0"))
-        assert anchor.booked == expected_booked
-
-
-def test_demo_fetch_is_deterministic_across_calls() -> None:
-    cfg = get_demo_config()
-    a = fetch_transactions(cfg, "demo", "demo")
-    b = fetch_transactions(cfg, "demo", "demo")
-
-    assert a.anchors.keys() == b.anchors.keys()
-    for iban in a.anchors:
-        assert a.anchors[iban].booked == b.anchors[iban].booked
 
 
 class _FakeAmount:
@@ -66,6 +27,13 @@ class _FakeBalance:
         self.amount = amount
         self.date = bdate
         self.status = status
+
+
+def test_generate_demo_transactions_non_empty() -> None:
+    iban = "DE89370400440532013000"
+    txns = _generate_demo_transactions_for_account(iban, date(2026, 1, 1), rng_seed=123)
+    assert txns
+    assert all(t.account_iban == iban for t in txns)
 
 
 def test_balance_response_credit_amount_is_preserved() -> None:

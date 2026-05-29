@@ -1,9 +1,8 @@
 """Optional Transaction Analyser package (Dash web UI).
 
-Install dependencies with one of:
+Install dependencies with:
 
-* ``pip install -r requirements-analyzer.txt``
-* ``pip install -e .[analyzer]``  (uses ``pyproject.toml``)
+* ``pip install -e .[analyzer]`` (see ``pyproject.toml``)
 """
 
 from __future__ import annotations

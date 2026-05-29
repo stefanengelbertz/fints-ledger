@@ -1,339 +1,55 @@
-/* FinTS Ledger — Transaction Analyser (Dash + Bootstrap Lux + custom tokens) */
-
-:root {
-  --app-radius: 10px;
-  --app-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-  --app-sticky-bg: rgba(248, 249, 250, 0.92);
-  --txn-cell-bg: #ffffff;
-  --txn-cell-bg-alt: #f3f4f6;
-  --txn-cell-fg: #212529;
-  --txn-header-bg: #e9ecef;
-  --txn-header-fg: #212529;
-  --color-amount-pos: #146c43;
-  --color-amount-neg: #b02a37;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --app-sticky-bg: rgba(24, 26, 30, 0.95);
-    --txn-cell-bg: #1a1d21;
-    --txn-cell-bg-alt: #22262c;
-    --txn-cell-fg: #e8eaed;
-    --txn-header-bg: #2d3238;
-    --txn-header-fg: #f1f3f5;
-    --color-amount-pos: #69db7c;
-    --color-amount-neg: #ff8787;
-  }
-
-  body {
-    background-color: #121416 !important;
-    color: #e9ecef;
-  }
-
-  .app-shell .card {
-    background-color: #1e2124;
-    border-color: #343a40;
-  }
-
-  .text-muted {
-    color: #adb5bd !important;
-  }
-
-  .dash-graph {
-    border-radius: var(--app-radius);
-  }
-}
-
-/* Bootstrap dark: headings, intro text, tabs */
-html[data-bs-theme="dark"] body {
-  background-color: #121416 !important;
-  color: #e9ecef;
-}
-
-html[data-bs-theme="dark"] .app-shell h1,
-html[data-bs-theme="dark"] .app-shell .h3,
-html[data-bs-theme="dark"] .app-shell h4,
-html[data-bs-theme="dark"] .app-shell .h5,
-html[data-bs-theme="dark"] .app-shell h5,
-html[data-bs-theme="dark"] .app-shell .h6 {
-  color: #f8f9fa !important;
-}
-
-html[data-bs-theme="dark"] .app-shell .app-title {
-  color: #f8f9fa !important;
-}
-
-/* Nav tabs: inactive must stay readable */
-html[data-bs-theme="dark"] .nav-tabs {
-  border-bottom-color: #495057;
-}
-
-html[data-bs-theme="dark"] .nav-tabs .nav-link {
-  color: #ced4da !important;
-  background-color: transparent;
-  border-color: transparent;
-}
-
-html[data-bs-theme="dark"] .nav-tabs .nav-link:hover {
-  color: #f8f9fa !important;
-  border-color: #495057 #495057 transparent;
-}
-
-html[data-bs-theme="dark"] .nav-tabs .nav-link.active {
-  color: #f8f9fa !important;
-  background-color: #2b3035 !important;
-  border-color: #495057 #495057 #2b3035 !important;
-}
-
-/* Checklist / form labels */
-html[data-bs-theme="dark"] .form-check-label {
-  color: #dee2e6 !important;
-}
-
-html[data-bs-theme="dark"] .form-label,
-html[data-bs-theme="dark"] label {
-  color: #dee2e6 !important;
-}
-
 /*
- * Account + time range: dark cards, but value fields are light with black text (readability).
- * Account: dcc.Dropdown (HTML list — stylable). Time range: DatePicker / legacy controls.
+ * FinTS Ledger — application layout.
+ *
+ * Design tokens live in 00-tokens.css. This file only houses:
+ *  - App shell layout (sticky toolbar, sidebar grid, etc.)
+ *  - Settings sub-nav styling
+ *  - Planned invests HTML table and form controls (legacy Dash dcc widgets
+ *    used in the planned-invest form that do not yet respect
+ *    data-bs-theme — PR4 will migrate these too).
+ *
+ * Reduce layout shift when tab content height changes the scrollbar.
  */
-html[data-bs-theme="dark"] .account-filter-card,
-html[data-bs-theme="dark"] .time-range-filter-card {
-  background-color: #1e2124 !important;
-  border: 1px solid #343a40 !important;
+html {
+  scrollbar-gutter: stable;
 }
 
-html[data-bs-theme="dark"] .account-filter-card .filter-field-label,
-html[data-bs-theme="dark"] .time-range-filter-card .filter-field-label {
-  color: #e9ecef !important;
-}
-
-/* Account dcc.Dropdown: force black on closed control + open panel (Dash CSS variables default to grey). */
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-wrapper {
-  --Dash-Text-Strong: #212529;
-  --Dash-Text-Weak: #212529;
-  --Dash-Text-Disabled: #6c757d;
-}
-
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown,
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-value,
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-placeholder {
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-content {
-  background-color: #ffffff !important;
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-option,
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-option * {
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .account-filter-card .dash-dropdown-search {
-  color: #212529 !important;
-}
-
-/* Time range: react-select-like control if present */
-html[data-bs-theme="dark"] .time-range-filter-card div[class*="control"] {
-  background-color: #ffffff !important;
-  border-color: #ced4da !important;
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card div[class*="control"] * {
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card div[class*="placeholder"] {
-  color: #6c757d !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card div[class*="singleValue"],
-html[data-bs-theme="dark"] .time-range-filter-card [class*="SingleValue"] {
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card div[class*="menu"] {
-  background-color: #ffffff !important;
-  border-color: #ced4da !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card div[class*="indicatorContainer"] svg {
-  fill: #212529 !important;
-  color: #212529 !important;
-}
-
-/* DatePickerRange: black text on white */
-html[data-bs-theme="dark"] .time-range-filter-card .DateRangePickerInput,
-html[data-bs-theme="dark"] .time-range-filter-card .DateRangePickerInput__withBorder {
-  background-color: #ffffff !important;
-  border-color: #ced4da !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card .DateInput_input {
-  background-color: #ffffff !important;
-  color: #212529 !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card .DateInput_input::placeholder {
-  color: #6c757d !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card .DateInput_fang {
-  border-color: #ced4da !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card .btn-outline-secondary {
-  color: #e9ecef !important;
-  border-color: #6c757d !important;
-  background-color: #2b3035 !important;
-}
-
-html[data-bs-theme="dark"] .time-range-filter-card .btn-outline-secondary:hover {
-  color: #fff !important;
-  background-color: #495057 !important;
-  border-color: #adb5bd !important;
-}
-
-/* Balance chart: light text on dark page */
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .gtitle text,
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .xtitle text,
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .ytitle text,
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .xtick text,
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .ytick text,
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .legend text {
-  fill: #f8f9fa !important;
-}
-
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .bg {
-  fill: #1e2124 !important;
-}
-
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .xgrid,
-html[data-bs-theme="dark"] .dash-graph .plotly .main-svg .ygrid {
-  stroke: #495057 !important;
-}
-
-/* Fallback if Plotly class names differ */
-html[data-bs-theme="dark"] .dash-graph .js-plotly-plot .main-svg > g > g text {
-  fill: #f8f9fa !important;
-}
-
-/*
- * Dash DataTable: override light inline backgrounds in dark mode.
- * Text: inherit light foreground from container; amount cells keep inline green/red.
- */
-html[data-bs-theme="dark"] .txn-data-table .dash-spreadsheet-container {
-  background-color: #1a1d21 !important;
-  color: #e8eaed;
-}
-
-html[data-bs-theme="dark"] .txn-data-table .dash-cell {
-  background-color: #1a1d21 !important;
-  border-color: #3d4349 !important;
-}
-
-html[data-bs-theme="dark"] .txn-data-table tbody tr:nth-child(odd) .dash-cell,
-html[data-bs-theme="dark"] .txn-data-table tr:nth-child(odd) .dash-cell {
-  background-color: #22262c !important;
-}
-
-html[data-bs-theme="dark"] .txn-data-table tbody tr:nth-child(even) .dash-cell,
-html[data-bs-theme="dark"] .txn-data-table tr:nth-child(even) .dash-cell {
-  background-color: #1a1d21 !important;
-}
-
-html[data-bs-theme="dark"] .txn-data-table .dash-header,
-html[data-bs-theme="dark"] .txn-data-table .dash-filter--case {
-  background-color: #2d3238 !important;
-  color: #f1f3f5 !important;
-  border-color: #495057 !important;
-}
-
-html[data-bs-theme="dark"] .txn-data-table .previous-next-container {
-  color: #e9ecef !important;
-}
-
-/* Page text " / n" next to current page */
-html[data-bs-theme="dark"] .txn-data-table .page-number {
-  color: #e9ecef !important;
-}
-
-/* Current page index: black on white (matches account/date fields) */
-html[data-bs-theme="dark"] .txn-data-table .dash-table-container input[type="text"],
-html[data-bs-theme="dark"] .txn-data-table .dash-table-container input[type="number"] {
-  color: #212529 !important;
-  background-color: #ffffff !important;
-  border: 1px solid #ced4da !important;
-}
-
-html[data-bs-theme="dark"] .txn-data-table button {
-  filter: brightness(1.1);
-}
+/* App shell + sidebar grid -------------------------------------------------*/
 
 .app-shell {
   max-width: 1200px;
 }
 
-/*
- * Must stack above .toolbar-sticky (z-index: 1020). Otherwise the account
- * field (and its open list) paints under the sticky time-range bar when they overlap.
- */
-.account-filter-card {
-  position: relative;
-  z-index: 1030;
-}
-
-/*
- * Account dcc.Dropdown (all themes): black text in the open list — not OS-native <select>.
- */
-.account-filter-card .dash-dropdown-wrapper {
-  --Dash-Text-Strong: #212529;
-  --Dash-Text-Weak: #212529;
-}
-
-.account-filter-card .dash-dropdown,
-.account-filter-card .dash-dropdown-value,
-.account-filter-card .dash-dropdown-placeholder {
-  color: #212529 !important;
-}
-
-.account-filter-card .dash-dropdown-content {
-  background-color: #ffffff !important;
-  color: #212529 !important;
-  z-index: 1040 !important;
-}
-
-.account-filter-card .dash-dropdown-option,
-.account-filter-card .dash-dropdown-option * {
-  color: #212529 !important;
-}
-
-.account-filter-card .dash-dropdown-option:hover,
-.account-filter-card .dash-dropdown-option:focus,
-.account-filter-card .dash-dropdown-option[data-highlighted] {
-  background-color: #cfe2ff !important;
-  color: #212529 !important;
-}
-
-.account-filter-card .dash-dropdown-search {
-  color: #212529 !important;
-}
-
-/* Older react-select build fallback (if any) */
-.account-filter-card [role="option"] {
-  color: #212529 !important;
-  background-color: #ffffff !important;
-}
-
 .app-title {
   letter-spacing: -0.02em;
 }
+
+.analyzer-shell-row {
+  align-items: stretch;
+}
+
+.analyzer-sidebar-col {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 768px) {
+  .analyzer-sidebar-col {
+    width: 72px;
+    max-width: 72px;
+  }
+}
+
+.analyzer-main-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Sidebar uses Bootstrap dark tokens natively. */
+.analyzer-icon-sidebar {
+  border-color: var(--bs-border-color);
+}
+
+/* Sticky toolbar ----------------------------------------------------------*/
 
 .toolbar-sticky {
   position: sticky;
@@ -353,6 +69,35 @@ html[data-bs-theme="dark"] .txn-data-table button {
 .pill-toolbar .btn {
   border-radius: 999px;
 }
+
+.time-range-inner {
+  overflow-x: auto;
+  overflow-y: visible;
+  min-height: 2.75rem;
+}
+
+@media (min-width: 768px) {
+  .time-range-inner {
+    flex-wrap: nowrap !important;
+  }
+}
+
+/* dbc.Tabs: hide the textual tab nav — the icon sidebar is the only entry point. */
+#tabs-main.nav.nav-tabs,
+#tabs-main .nav-tabs,
+#tabs-main ul.nav,
+#tabs-main > .nav,
+#tabs-main [role="tablist"] {
+  display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  overflow: hidden !important;
+}
+
+/* Feedback area animation ------------------------------------------------*/
 
 .feedback-area {
   min-height: 1.25rem;
@@ -374,6 +119,27 @@ html[data-bs-theme="dark"] .txn-data-table button {
   }
 }
 
+/* Settings: vertical section list (dmc.SegmentedControl) ----------------
+   DMC supplies its own colours and focus styles — we only override
+   layout-level concerns here.
+*/
+
+.settings-section-control {
+  width: 100%;
+}
+
+/* Account selector (dmc.Select) ------------------------------------------
+   Ensure the dropdown floats above sticky headers. DMC owns its colours.
+*/
+
+.account-filter-card,
+.top-app-bar .filter-dd-account {
+  position: relative;
+  z-index: 1030;
+}
+
+/* Planned invests — HTML table + form -----------------------------------*/
+
 .table-invest {
   width: 100%;
   max-width: 900px;
@@ -383,36 +149,33 @@ html[data-bs-theme="dark"] .txn-data-table button {
 .table-invest th,
 .table-invest td {
   padding: 0.5rem 0.6rem;
-  border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+  border-bottom: 1px solid var(--bs-border-color);
   vertical-align: middle;
 }
 
 .table-invest thead th {
   position: sticky;
   top: 0;
-  background: var(--bs-body-bg, #fff);
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-emphasis-color);
   z-index: 1;
   font-weight: 600;
   font-size: 0.875rem;
 }
 
-html[data-bs-theme="dark"] .table-invest thead th {
-  background: #2d3238 !important;
-  color: #f1f3f5;
-  border-color: #495057 !important;
-}
-
-html[data-bs-theme="dark"] .table-invest td {
-  color: #e9ecef;
-  border-color: #495057 !important;
+.table-invest tbody tr:hover {
+  background: rgba(13, 110, 253, 0.06);
 }
 
 html[data-bs-theme="dark"] .table-invest tbody tr:hover {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.table-invest tbody tr:hover {
-  background: rgba(13, 110, 253, 0.06);
+.table-invest td.inv-active-cell {
+  width: 2.75rem;
+  max-width: 3.25rem;
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
 }
 
 .invest-form-table td {
@@ -425,76 +188,17 @@ button.inv-icon-btn {
   padding: 0.25rem 0.45rem;
 }
 
-/* Planned invests: narrow Active checkbox column */
-.table-invest td.inv-active-cell {
-  width: 2.75rem;
-  max-width: 3.25rem;
-  padding-left: 0.25rem;
-  padding-right: 0.25rem;
-}
-
-.inv-active-check-compact {
-  display: inline-block;
-  width: auto;
-  max-width: 2.25rem;
-}
-
-html[data-bs-theme="dark"] .inv-active-checklist .form-check,
-html[data-bs-theme="dark"] .inv-active-checklist label {
-  margin-bottom: 0 !important;
-  width: auto !important;
-}
-
-html[data-bs-theme="dark"] .invest-form-active-cell {
-  width: 1%;
-  white-space: nowrap;
-}
-
-html[data-bs-theme="dark"] .invest-form-active-cell .form-check {
-  display: inline-flex !important;
-  align-items: center;
-  width: auto !important;
-  max-width: 12rem;
-  margin-bottom: 0 !important;
-}
-
 /*
- * Planned invests — Add / edit (single source of truth, applies in any theme).
- * Avoids depending on html[data-bs-theme="dark"] (Lux + JS init order). Uses
- * @media (prefers-color-scheme: dark) for dark adjustments.
+ * Planned-invest form: dcc.Input / SingleDatePicker render with white
+ * surfaces regardless of theme; their text must therefore stay dark.
  */
-.planned-invest-form .invest-add-edit-heading,
-.planned-invest-form label,
-.planned-invest-form .form-label,
-.planned-invest-form .form-check-label {
-  color: var(--bs-body-color, #212529);
-}
-
-.planned-invest-form .invest-feedback-text {
-  color: var(--bs-secondary, #6c757d);
-}
-
 .planned-invest-form .form-control,
-.planned-invest-form input.form-control {
-  background-color: #ffffff !important;
-  color: #212529 !important;
-  -webkit-text-fill-color: #212529 !important;
-  border-color: #ced4da !important;
-  color-scheme: light !important;
-  opacity: 1 !important;
-}
-
+.planned-invest-form input.form-control,
 .planned-invest-form .SingleDatePicker,
 .planned-invest-form .SingleDatePickerInput,
 .planned-invest-form .DateInput,
 .planned-invest-form .DateInput_input,
-.planned-invest-form .DateInput input,
-.planned-invest-form .DateInput_input_1,
-.planned-invest-form .DateInput_input__focused,
-.planned-invest-form .dash-datepicker-input,
-.planned-invest-form .dash-datepicker-input-wrapper,
-.planned-invest-form .dash-datepicker-content,
-.planned-invest-form input.dash-datepicker-input {
+.planned-invest-form .DateInput input {
   background-color: #ffffff !important;
   color: #212529 !important;
   -webkit-text-fill-color: #212529 !important;
@@ -504,150 +208,31 @@ html[data-bs-theme="dark"] .invest-form-active-cell .form-check {
 }
 
 .planned-invest-form .form-control::placeholder,
-.planned-invest-form input.form-control::placeholder,
 .planned-invest-form .DateInput_input::placeholder,
-.planned-invest-form .DateInput input::placeholder,
-.planned-invest-form .dash-datepicker-input::placeholder {
+.planned-invest-form .DateInput input::placeholder {
   color: #6c757d !important;
   -webkit-text-fill-color: #6c757d !important;
-  opacity: 1 !important;
 }
 
-.planned-invest-form #btn-invest-add.btn-primary,
-.planned-invest-form .btn-invest-add.btn-primary {
-  color: #fff !important;
-  background-color: #0d6efd !important;
-  border-color: #0a58ca !important;
-}
+/* Transactions table (dash-ag-grid) -------------------------------------*/
 
-.planned-invest-form #btn-invest-add.btn-primary:hover,
-.planned-invest-form .btn-invest-add.btn-primary:hover {
-  color: #fff !important;
-  background-color: #0b5ed7 !important;
-  border-color: #0a53be !important;
-}
-
-.planned-invest-form #btn-invest-add .iconify,
-.planned-invest-form #btn-invest-add svg {
-  color: #fff !important;
-  fill: currentColor !important;
-}
-
-html[data-bs-theme="dark"] .planned-invest-form .invest-add-edit-heading,
-html[data-bs-theme="dark"] .planned-invest-form label,
-html[data-bs-theme="dark"] .planned-invest-form .form-label,
-html[data-bs-theme="dark"] .planned-invest-form .form-check-label {
-  color: #e9ecef !important;
-}
-
-html[data-bs-theme="dark"] .planned-invest-form .invest-feedback-text {
-  color: #adb5bd !important;
-}
-
-.dash-table-container .dash-spreadsheet-container {
+#table-transactions {
   border-radius: var(--app-radius);
+  overflow: hidden;
 }
 
-/*
- * OS dark mode without relying on html[data-bs-theme="dark"] (script/CSS order).
- * Duplicate filter + pagination contrast fixes here so they always apply when OS is dark.
- */
-@media (prefers-color-scheme: dark) {
-  .account-filter-card,
-  .time-range-filter-card {
-    background-color: #1e2124 !important;
-    border: 1px solid #343a40 !important;
-  }
+.ag-theme-quartz,
+.ag-theme-quartz-dark {
+  --ag-font-family: inherit;
+  --ag-font-size: 13px;
+}
 
-  .account-filter-card .filter-field-label,
-  .time-range-filter-card .filter-field-label {
-    color: #e9ecef !important;
-  }
+.txn-amount-positive {
+  color: var(--color-amount-pos) !important;
+  font-variant-numeric: tabular-nums;
+}
 
-  .time-range-filter-card div[class*="control"] {
-    background-color: #ffffff !important;
-    border-color: #ced4da !important;
-    color: #212529 !important;
-    --bs-body-color: #212529;
-  }
-
-  .time-range-filter-card div[class*="control"] * {
-    color: #212529 !important;
-  }
-
-  .time-range-filter-card div[class*="placeholder"] {
-    color: #6c757d !important;
-  }
-
-  .time-range-filter-card div[class*="singleValue"],
-  .time-range-filter-card [class*="SingleValue"] {
-    color: #212529 !important;
-  }
-
-  .time-range-filter-card div[class*="menu"] {
-    background-color: #ffffff !important;
-    border-color: #ced4da !important;
-  }
-
-  .time-range-filter-card div[class*="indicatorContainer"] svg {
-    fill: #212529 !important;
-    color: #212529 !important;
-  }
-
-  .filter-dp-range .DateRangePickerInput,
-  .filter-dp-range .DateRangePickerInput__withBorder,
-  .time-range-filter-card .DateRangePickerInput,
-  .time-range-filter-card .DateRangePickerInput__withBorder {
-    background-color: #ffffff !important;
-    border-color: #ced4da !important;
-  }
-
-  .filter-dp-range .DateInput_input,
-  .time-range-filter-card .DateInput_input {
-    background-color: #ffffff !important;
-    color: #212529 !important;
-  }
-
-  .filter-dp-range .DateInput_input::placeholder,
-  .time-range-filter-card .DateInput_input::placeholder {
-    color: #6c757d !important;
-  }
-
-  .time-range-filter-card .btn-outline-secondary {
-    color: #e9ecef !important;
-    border-color: #6c757d !important;
-    background-color: #2b3035 !important;
-  }
-
-  .time-range-filter-card .btn-outline-secondary:hover {
-    color: #fff !important;
-    background-color: #495057 !important;
-    border-color: #adb5bd !important;
-  }
-
-  .txn-data-table .dash-table-container input[type="text"],
-  .txn-data-table .dash-table-container input[type="number"] {
-    color: #212529 !important;
-    background-color: #ffffff !important;
-    border: 1px solid #ced4da !important;
-  }
-
-  .txn-data-table .previous-next-container {
-    color: #e9ecef !important;
-  }
-
-  .txn-data-table .page-number {
-    color: #e9ecef !important;
-  }
-
-  .planned-invest-form .invest-add-edit-heading,
-  .planned-invest-form label,
-  .planned-invest-form .form-label,
-  .planned-invest-form .form-check-label {
-    color: #e9ecef !important;
-  }
-
-  .planned-invest-form .invest-feedback-text {
-    color: #adb5bd !important;
-  }
+.txn-amount-negative {
+  color: var(--color-amount-neg) !important;
+  font-variant-numeric: tabular-nums;
 }

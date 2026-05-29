@@ -32,11 +32,10 @@ precommit:
     {{py}} -m pre_commit run --all-files
 
 analyzer:
-    {{py}} fints-ledger.py --analyze
+    {{py}} fints-ledger.py
 
 run:
-    {{py}} fints-ledger.py --fetch-demo-data
-    {{py}} fints-ledger.py --analyze
+    {{py}} fints-ledger.py
 
 clean:
     if (Test-Path build) { Remove-Item -Recurse -Force build }

@@ -332,6 +332,27 @@ class TransactionDB:
             return date.fromisoformat(row[0])
         return None
 
+    def get_latest_fetch_log(self) -> dict[str, Any] | None:
+        """Return the most recent ``fetch_log`` row as a dict, or ``None`` if empty."""
+        cur = self._conn.execute(
+            """SELECT id, account_iban, fetch_date, from_date, to_date,
+                      transactions_fetched, transactions_new, status
+               FROM fetch_log ORDER BY id DESC LIMIT 1"""
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "id": row[0],
+            "account_iban": row[1],
+            "fetch_date": row[2],
+            "from_date": row[3],
+            "to_date": row[4],
+            "transactions_fetched": row[5],
+            "transactions_new": row[6],
+            "status": row[7],
+        }
+
     def export_csv(self, csv_path: Path) -> int:
         """Atomically export all transactions to a CSV file.
 

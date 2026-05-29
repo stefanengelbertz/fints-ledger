@@ -7,22 +7,12 @@ from textwrap import dedent
 
 import pytest
 
-from fints_ledger.config import AppConfig, get_demo_config, load_config
+from fints_ledger.config import AppConfig, load_config, save_config
 
 
 def _write_config(path: Path, body: str) -> Path:
     path.write_text(dedent(body), encoding="utf-8")
     return path
-
-
-def test_get_demo_config_returns_two_accounts() -> None:
-    cfg = get_demo_config()
-    assert isinstance(cfg, AppConfig)
-    assert cfg.demo_mode is True
-    assert len(cfg.accounts) == 2
-    assert {a.label for a in cfg.accounts} == {"Demo checking", "Demo savings"}
-    # Demo config must point at the default analyser invests DB.
-    assert cfg.analyzer.invests_database.name == "invests.db"
 
 
 def test_load_config_roundtrip(tmp_path: Path) -> None:
@@ -58,6 +48,28 @@ def test_load_config_roundtrip(tmp_path: Path) -> None:
     assert cfg.retry.max_attempts == 5
     assert cfg.retry.delay_minutes == 2
     assert cfg.logging.level == "DEBUG"
+
+
+def test_save_config_writes_bak(tmp_path: Path) -> None:
+    cfg_file = _write_config(
+        tmp_path / "config.yaml",
+        """
+        fints:
+          blz: "12345678"
+          endpoint: "https://bank.example/fints"
+          product_id: "prod-id"
+        accounts:
+          - iban: "DE89370400440532013000"
+        """,
+    )
+    cfg = load_config(cfg_file)
+    assert isinstance(cfg, AppConfig)
+    cfg.retry.max_attempts = 7
+    save_config(cfg, cfg_file)
+    bak = cfg_file.with_suffix(cfg_file.suffix + ".bak")
+    assert bak.is_file()
+    cfg2 = load_config(cfg_file)
+    assert cfg2.retry.max_attempts == 7
 
 
 def test_load_config_rejects_missing_fints_fields(tmp_path: Path) -> None:

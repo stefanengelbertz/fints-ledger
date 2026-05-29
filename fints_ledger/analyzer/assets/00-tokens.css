@@ -1,0 +1,37 @@
+/*
+ * FinTS Ledger — design tokens.
+ *
+ * Loaded before app.css (alphabetical Dash assets order). Every layer below —
+ * layout, components, Plotly figures — pulls colours from these custom
+ * properties so that switching `data-bs-theme` flips the entire UI without
+ * !important overrides.
+ *
+ * Bootstrap 5.3 already supplies first-class dark tokens (--bs-body-bg,
+ * --bs-tertiary-bg, --bs-emphasis-color, …). We only declare the
+ * application-specific extras here.
+ */
+
+:root {
+  --app-radius: 10px;
+  --app-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --app-sticky-bg: rgba(248, 249, 250, 0.92);
+
+  /* Conditional formatting on the transactions ag-grid — see app.css. */
+  --color-amount-pos: #146c43;
+  --color-amount-neg: #b02a37;
+}
+
+html[data-bs-theme="light"] {
+  color-scheme: light;
+  --app-sticky-bg: rgba(248, 249, 250, 0.92);
+  --color-amount-pos: #146c43;
+  --color-amount-neg: #b02a37;
+}
+
+html[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --app-sticky-bg: rgba(24, 26, 30, 0.95);
+  --color-amount-pos: #69db7c;
+  --color-amount-neg: #ff8787;
+  --app-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}

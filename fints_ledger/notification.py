@@ -8,7 +8,6 @@ Uses only the Python standard library (``smtplib`` / ``email``).
 from __future__ import annotations
 
 import logging
-import os
 import smtplib
 import traceback
 from collections.abc import Sequence
@@ -20,29 +19,21 @@ from .config import NotificationConfig
 logger = logging.getLogger(__name__)
 
 
-def _resolve_smtp_password(cfg: NotificationConfig) -> str | None:
-    """Read the SMTP password from the configured environment variable.
-
-    Returns ``None`` (and logs a warning) when the variable is unset.
-    """
-    password = os.environ.get(cfg.smtp_password_env, "")
-    if not password:
-        logger.warning(
-            "SMTP password env var '%s' is not set – cannot send email.",
-            cfg.smtp_password_env,
-        )
-        return None
-    return password
-
-
-def _send_email(cfg: NotificationConfig, subject: str, body: str) -> None:
+def _send_email(
+    cfg: NotificationConfig,
+    subject: str,
+    body: str,
+    *,
+    smtp_password: str | None = None,
+) -> None:
     """Low-level helper: build an ``EmailMessage`` and send it via SMTP."""
     if not cfg.to_addresses:
         logger.warning("No recipients configured – skipping email.")
         return
 
-    smtp_password = _resolve_smtp_password(cfg)
-    if smtp_password is None:
+    pwd = smtp_password if smtp_password is not None else ""
+    if not pwd:
+        logger.warning("SMTP password is empty in credentials – cannot send email.")
         return
 
     msg = EmailMessage()
@@ -60,7 +51,7 @@ def _send_email(cfg: NotificationConfig, subject: str, body: str) -> None:
         server = smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=30)
 
     if cfg.smtp_username:
-        server.login(cfg.smtp_username, smtp_password)
+        server.login(cfg.smtp_username, pwd)
 
     server.send_message(msg)
     server.quit()
@@ -71,19 +62,10 @@ def send_failure_notification(
     cfg: NotificationConfig,
     attempts: Sequence[dict],
     final_error: Exception,
+    *,
+    smtp_password: str | None = None,
 ) -> None:
-    """Send a failure report email.
-
-    Parameters
-    ----------
-    cfg:
-        Notification configuration from ``config.yaml``.
-    attempts:
-        List of dicts ``{"attempt": int, "timestamp": str, "error": str}``
-        describing each failed attempt.
-    final_error:
-        The last exception that caused the final failure.
-    """
+    """Send a failure report email."""
     if not cfg.enabled:
         return
 
@@ -113,12 +95,12 @@ def send_failure_notification(
     ]
 
     try:
-        _send_email(cfg, subject, "\n".join(body_lines))
+        _send_email(cfg, subject, "\n".join(body_lines), smtp_password=smtp_password)
     except Exception:
         logger.exception("Failed to send notification email.")
 
 
-def send_test_notification(cfg: NotificationConfig) -> bool:
+def send_test_notification(cfg: NotificationConfig, *, smtp_password: str | None = None) -> bool:
     """Send a test email to verify the SMTP configuration.
 
     Returns ``True`` on success, ``False`` on failure.
@@ -138,7 +120,7 @@ def send_test_notification(cfg: NotificationConfig) -> bool:
     )
 
     try:
-        _send_email(cfg, subject, body)
+        _send_email(cfg, subject, body, smtp_password=smtp_password)
         return True
     except Exception:
         logger.exception("Test notification failed.")

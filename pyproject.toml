@@ -22,15 +22,18 @@ dependencies = [
     "fints>=5.0.0",
     "cryptography>=42.0",
     "pyyaml>=6.0",
+    "APScheduler>=3.10.0",
 ]
 
 [project.optional-dependencies]
 # Optional Transaction Analyser (Dash web UI). Install with: pip install -e .[analyzer]
 analyzer = [
-    "dash>=2.14.0",
+    "dash>=2.18.0",
     "plotly>=5.22.0",
     "dash-bootstrap-components>=1.5.0",
     "dash-iconify>=0.1.0",
+    "dash-ag-grid>=31.0",
+    "dash-mantine-components>=0.14",
 ]
 # Production WSGI server for the analyser. Install with: pip install -e .[gunicorn]
 gunicorn = [
@@ -43,10 +46,13 @@ dev = [
     "ruff>=0.6",
     "pre-commit>=3.7",
 ]
+# Optional Playwright UI screenshots (FINTS_LEDGER_E2E=1). Install: pip install -e .[e2e] && playwright install chromium
+e2e = [
+    "playwright>=1.42",
+]
 
 [project.scripts]
 fints-ledger = "fints_ledger.cli:main"
-fints-ledger-credentials = "fints_ledger.credentials_cli:main"
 
 [project.urls]
 Homepage = "https://github.com/"
@@ -54,7 +60,7 @@ Issues = "https://github.com/"
 
 [tool.setuptools.packages.find]
 include = ["fints_ledger*"]
-exclude = ["tests*", "data*", "logs*", "misc*", "scripts*"]
+exclude = ["tests*", "var*", "misc*", "scripts*"]
 
 [tool.setuptools.package-data]
 "fints_ledger.analyzer" = ["assets/*"]
@@ -72,8 +78,7 @@ addopts = "-ra"
 line-length = 110
 target-version = "py310"
 extend-exclude = [
-    "data",
-    "logs",
+    "var",
     "misc",
     ".venv",
     "venv",
@@ -102,7 +107,6 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]  # allow ``assert False`` style assertions in tests if needed
 "fints-ledger.py" = ["E402"]  # sys.path hack must precede the package import
-"manage_credentials.py" = ["E402"]
 
 [tool.ruff.format]
 quote-style = "double"

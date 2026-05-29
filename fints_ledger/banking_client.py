@@ -1,12 +1,11 @@
 """FinTS Ledger – FinTS client wrapper for fetching bank transactions.
 
 Handles connection setup, account discovery, TAN handling, and conversion
-of raw mt940 transaction objects into our internal ``database.Transaction``
-dataclass.
+of raw mt940 transaction objects into our internal
+:class:`fints_ledger.database.Transaction` dataclass.
 
-In demo mode, synthetic transactions are generated locally so the full
-archive pipeline (database, deduplication, CSV export) can be validated
-without a real bank connection.
+The :func:`_generate_demo_transactions_for_account` helper is retained for
+the unit tests; the running application never invokes it.
 """
 
 from __future__ import annotations
@@ -36,12 +35,6 @@ class FetchResult:
     transactions: dict[str, list[Transaction]] = field(default_factory=dict)
     anchors: dict[str, BalanceAnchor] = field(default_factory=dict)
 
-
-# Deterministic per-account opening balance for demo runs. The booked balance
-# is reconstructed as ``opening + sum(amounts)`` so the anchor faithfully
-# reflects the synthetic transaction history.
-_DEMO_OPENING_BALANCE = Decimal("1000.00")
-_DEMO_OPENING_STEP = Decimal("250.00")
 
 _DEMO_COUNTERPARTIES = [
     ("Stadtwerke Musterstadt", "DE12500105170648489890", "Monthly electricity"),
@@ -100,14 +93,13 @@ def _generate_demo_transactions_for_account(
     return txns
 
 
-def _handle_tan(client: Any, response: Any, *, demo_mode: bool = False) -> Any:
-    """Respond to a TAN challenge.
+def _handle_tan(client: Any, response: Any) -> Any:
+    """Respond to a TAN challenge via an interactive prompt.
 
-    In production mode an interactive prompt is shown (only relevant when
-    running manually; cron execution should not require a TAN for
-    read-only operations at many banks).
+    Only useful for manual runs; many banks do not require a TAN for
+    read-only operations, so a background fetch typically never reaches
+    this branch.
     """
-
     logger.warning("TAN required – interactive input needed.")
     print(f"TAN challenge: {response.challenge}")
     tan = input("Please enter TAN: ")
@@ -164,72 +156,6 @@ def _mt940_to_transaction(account_iban: str, txn: Any) -> Transaction:
     )
 
 
-def fetch_transactions(
-    cfg: AppConfig,
-    username: str,
-    pin: str,
-    *,
-    start_date: date | None = None,
-) -> FetchResult:
-    """Fetch transactions – from the bank in production, synthetic in demo mode.
-
-    Parameters
-    ----------
-    cfg:
-        Application configuration.
-    username:
-        Banking username / access number.
-    pin:
-        Banking PIN.
-    start_date:
-        Earliest date to fetch. ``None`` fetches everything available.
-
-    Returns
-    -------
-    FetchResult
-        ``transactions`` maps IBAN -> list of :class:`Transaction`. ``anchors``
-        maps IBAN -> :class:`BalanceAnchor` for every account where a booked
-        balance was returned (live: HKSAL/HISAL; demo: synthetic).
-    """
-    if cfg.demo_mode:
-        return _fetch_demo(cfg, start_date)
-    return _fetch_live(cfg, username, pin, start_date=start_date)
-
-
-def _fetch_demo(cfg: AppConfig, start_date: date | None) -> FetchResult:
-    """Generate synthetic demo transactions and balance anchors per account."""
-    logger.info("DEMO mode – generating synthetic transactions (no bank connection).")
-    today = date.today()
-    txns_by_iban: dict[str, list[Transaction]] = {}
-    anchors_by_iban: dict[str, BalanceAnchor] = {}
-
-    for i, acct in enumerate(cfg.accounts):
-        # Distinct RNG streams per account (stable across runs for the same account list).
-        seed = 42 + i * 95
-        txns = _generate_demo_transactions_for_account(acct.iban, start_date, seed)
-        txns_by_iban[acct.iban] = txns
-
-        opening = _DEMO_OPENING_BALANCE + Decimal(i) * _DEMO_OPENING_STEP
-        booked = opening + sum((t.amount for t in txns), start=Decimal("0"))
-        anchors_by_iban[acct.iban] = BalanceAnchor(
-            account_iban=acct.iban,
-            anchor_date=today,
-            booked=booked,
-            currency="EUR",
-            source="demo",
-        )
-
-        logger.info(
-            "Generated %d demo transaction(s) for %s (anchor %s = %s EUR).",
-            len(txns),
-            acct.iban,
-            today.isoformat(),
-            booked,
-        )
-
-    return FetchResult(transactions=txns_by_iban, anchors=anchors_by_iban)
-
-
 def _balance_response_to_anchor(
     account_iban: str,
     raw_balance: Any,
@@ -275,7 +201,7 @@ def _balance_response_to_anchor(
     )
 
 
-def _fetch_live(
+def fetch_transactions(
     cfg: AppConfig,
     username: str,
     pin: str,

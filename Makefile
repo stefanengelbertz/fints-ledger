@@ -33,12 +33,11 @@ format: ## Apply ruff auto-fixes and format
 precommit: ## Run all pre-commit hooks on all files
 	$(PY) -m pre_commit run --all-files
 
-run: ## Fetch-demo-data + launch analyzer (local smoke)
-	$(PY) fints-ledger.py --fetch-demo-data
-	$(PY) fints-ledger.py --analyze
+run: ## Start all-in-one FinTS Ledger (Dash UI + scheduler; needs config.yaml)
+	$(PY) fints-ledger.py
 
-analyzer: ## Launch the analyzer UI on the existing archive
-	$(PY) fints-ledger.py --analyze
+analyzer: ## Same as run — starts the web UI + in-process scheduler
+	$(PY) fints-ledger.py
 
 clean: ## Remove Python bytecode and build artifacts
 	@find . -type d -name "__pycache__" -prune -exec rm -rf {} +

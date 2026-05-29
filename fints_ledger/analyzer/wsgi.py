@@ -1,43 +1,43 @@
-"""WSGI entry points for running the analyser under Gunicorn / uWSGI.
-
-Keeping the factory in a dedicated module avoids pulling Dash boilerplate
-through the package's ``__init__`` import path when a deployment only needs
-the WSGI callable.
-"""
+"""WSGI entry points for running the analyser under Gunicorn."""
 
 from __future__ import annotations
 
 import atexit
 import os
+from pathlib import Path
 
+from fints_ledger.app_state import AppState
 from fints_ledger.config import load_config
 
 
-def create_wsgi_server(config_path: str | os.PathLike[str] | None = None):
-    """Gunicorn app factory: return the Flask WSGI server for the analyser.
+def create_wsgi_server(config_path: str | os.PathLike[str] | None = None, *, app_state: AppState | None = None):
+    """Return the Flask/WSGI server for the Dash app.
 
-    Two invocation styles are supported:
+    Pass either:
 
-    * Callable-with-parens (works with Gunicorn ≥ 19)::
-
-          gunicorn "fints_ledger.analyzer.wsgi:create_wsgi_server()"
-
-    * Explicit ``--factory`` flag (requires Gunicorn ≥ 20.1)::
-
-          gunicorn --factory "fints_ledger.analyzer.wsgi:create_wsgi_server"
-
-    The shipped ``scripts/run-analyzer-gunicorn.sh`` launcher uses the parens
-    form for broader compatibility with distribution-provided Gunicorn
-    packages (e.g. Alpine's ``py3-gunicorn``).
-
-    The legacy path ``fints_ledger.analyzer.main:create_wsgi_server`` also
-    keeps working thanks to a re-export in :mod:`fints_ledger.analyzer.main`.
+    * ``app_state`` — preferred for the all-in-one service; or
+    * ``config_path`` — loads YAML and builds :class:`AppState` (tests / legacy).
+    * A lone positional :class:`AppState` instance (``create_wsgi_server(state)``).
     """
-    # Import lazily to keep module import lightweight (Dash is heavy).
+    # Import lazily — Dash is heavy.
     from fints_ledger.analyzer.main import close_analyzer_app, create_analyzer_app
 
-    cfg = load_config(config_path)
-    app = create_analyzer_app(cfg)
-    # Gunicorn worker shutdown is process-based; atexit keeps local runs tidy.
+    if app_state is not None:
+        state = app_state
+        cfg = state.cfg
+    elif isinstance(config_path, AppState):
+        state = config_path
+        cfg = state.cfg
+    else:
+        base = Path(os.environ.get("FINTS_LEDGER_HOME", Path.cwd()))
+        p = Path(config_path) if config_path is not None else base / "config.yaml"
+        if not p.is_absolute():
+            p = (base / p).resolve()
+        else:
+            p = p.resolve()
+        cfg = load_config(p)
+        state = AppState(p, cfg)
+
+    app = create_analyzer_app(cfg, state)
     atexit.register(close_analyzer_app, app)
     return app.server

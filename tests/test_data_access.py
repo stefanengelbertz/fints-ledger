@@ -79,3 +79,23 @@ def test_get_latest_anchor_handles_pre_migration_db(tmp_path: Path) -> None:
         assert reader.get_latest_anchor(_IBAN) is None
     finally:
         reader.close()
+
+
+def test_get_anchors_filters_range(tmp_path: Path) -> None:
+    db_path = tmp_path / "tx.db"
+    db = TransactionDB(db_path)
+    try:
+        db.insert_balance_anchor(_IBAN, date(2026, 1, 1), Decimal("1"))
+        db.insert_balance_anchor(_IBAN, date(2026, 6, 1), Decimal("2"))
+        db.insert_balance_anchor(_IBAN, date(2026, 12, 1), Decimal("3"))
+    finally:
+        db.close()
+
+    reader = TransactionReader(db_path)
+    try:
+        mid = reader.get_anchors(_IBAN, date(2026, 3, 1), date(2026, 9, 1))
+        assert len(mid) == 1
+        assert mid[0].anchor_date == date(2026, 6, 1)
+        assert len(reader.get_anchors(_IBAN, None, None)) == 3
+    finally:
+        reader.close()
